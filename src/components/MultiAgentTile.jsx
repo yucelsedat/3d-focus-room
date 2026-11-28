@@ -1,11 +1,16 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useReducer } from 'react'
 import { Html } from '@react-three/drei'
 import * as THREE from 'three'
+import AgentCrew from '../agentfloor/AgentCrew'
+import { crewReducer, initialCrew } from '../agentfloor/crew'
+import { playDemo, DEMO_MANIFEST } from '../agentfloor/demoScript'
 
 // MultiAgent tile: fikir → mimar (manifest) → orkestratör + worker ekibi → otonom proje.
 // 4 durum: draft (fikir gir) → planned (ekip kartları) → running (ilerleme) → done.
 // Sunucu tarafı: /api/multiagent/* (server.js MultiAgentRunner). Durum tek çağrıyla
 // /loop/status'tan kurulur; loop çalışıyorsa SSE akışına yeniden bağlanır.
+// Oda ekibi (src/agentfloor): aynı SSE olayları crewReducer'a da akar; ekip tile'ın
+// önündeki zeminde 3D karakterler olarak çalışır. Sunucu protokolü değişmedi.
 
 const PX_PER_UNIT = 200
 
@@ -50,6 +55,18 @@ export default function MultiAgentTile({ id, width, height }) {
   const [error, setError] = useState(null)
   const [replan, setReplan] = useState(false)        // planned/done'dan draft'a dönüş
   const runningRef = useRef(false)                   // çift startLoop koruması (mount + tık)
+  const [crew, dispatchCrew] = useReducer(crewReducer, undefined, initialCrew)
+  const [showCrew, setShowCrew] = useState(() => {
+    try { return localStorage.getItem(`ma-crew-hidden:${id}`) !== '1' } catch { return true }
+  })
+  const [demo, setDemo] = useState(false)
+  const demoStopRef = useRef(null)
+  const lastSyncRef = useRef(null)                   // demo bitince gerçek duruma dönüş
+  const syncCrew = (d) => {
+    lastSyncRef.current = d
+    if (!demoStopRef.current) dispatchCrew({ type: 'crew_sync', manifest: d.manifest, recall: d.recall, running: d.running })
+  }
+  const toCrew = (ev) => { if (!demoStopRef.current) dispatchCrew(ev) }
 
   // İnteraktif tool köprüsü otonom modda kullanıcıya ulaşamaz — 5 dk timeout'a
   // takılmasın diye otomatik yanıtla: soru → makul varsayımla devam, plan → onay.
@@ -83,6 +100,7 @@ export default function MultiAgentTile({ id, width, height }) {
       if (d.manifest) setManifest(d.manifest)
       setMissingProfiles(d.missingProfiles || [])
       setRunning(!!d.running)
+      syncCrew(d)
     })
     .catch(() => {})
 
@@ -97,12 +115,36 @@ export default function MultiAgentTile({ id, width, height }) {
         setManifest(d.manifest || null)
         setMissingProfiles(d.missingProfiles || [])
         setRecall(d.recall || null)
+        syncCrew(d)
         if (d.running) startLoop()   // reconnect → kaldığı yerden devam
       })
       .catch(() => {})
-    return () => { cancelled = true }
+    return () => { cancelled = true; demoStopRef.current?.() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
+
+  // Token harcamayan ekip demosu: zamanlanmış sahte olaylar, yalnız 3D sahneye akar.
+  const toggleDemo = () => {
+    if (demoStopRef.current) {
+      demoStopRef.current(); demoStopRef.current = null; setDemo(false)
+      dispatchCrew({ type: 'crew_reset' })
+      const d = lastSyncRef.current
+      if (d) dispatchCrew({ type: 'crew_sync', manifest: d.manifest, recall: d.recall, running: d.running })
+      return
+    }
+    if (!showCrew) setCrewVisible(true)
+    setDemo(true)
+    let stop = null
+    stop = playDemo(dispatchCrew, manifest || DEMO_MANIFEST, {
+      onEnd: () => { if (demoStopRef.current === stop) { demoStopRef.current = null; setDemo(false) } },
+    })
+    demoStopRef.current = stop
+  }
+
+  const setCrewVisible = (v) => {
+    setShowCrew(v)
+    try { localStorage.setItem(`ma-crew-hidden:${id}`, v ? '0' : '1') } catch {}
+  }
 
   // ── Architect fazı ──────────────────────────────────────────────────────────
   const buildTeam = async () => {
@@ -110,6 +152,7 @@ export default function MultiAgentTile({ id, width, height }) {
     setError(null)
     setPhase('architecting')
     setLiveText('')
+    toCrew({ type: 'architect_start' })
     try {
       const resp = await fetch(`/api/multiagent/${id}/architect`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -122,6 +165,7 @@ export default function MultiAgentTile({ id, width, height }) {
       await readSSE(resp, (ev) => {
         if (autoAnswer(ev)) return
         grabAssistantText(ev)
+        toCrew(ev)
         if (ev.type === 'architect_done') {
           setManifest(ev.manifest)
           setMissingProfiles(ev.missingProfiles || [])
@@ -132,6 +176,7 @@ export default function MultiAgentTile({ id, width, height }) {
       })
     } catch (e) {
       setError(e.message)
+      toCrew({ type: 'error', message: e.message })
     } finally {
       setPhase(null)
       setLiveText('')
@@ -153,6 +198,7 @@ export default function MultiAgentTile({ id, width, height }) {
       await readSSE(resp, (ev) => {
         if (autoAnswer(ev)) return
         grabAssistantText(ev)
+        toCrew(ev)
         if (ev.recall) setRecall(ev.recall)
         if (ev.type === 'ma_orchestrating') { setPhase('orchestrating'); setActiveTask(null) }
         else if (ev.type === 'ma_task') { setPhase('working'); setActiveTask({ role: ev.role, task: ev.task, taskId: ev.taskId || null }) }
@@ -163,6 +209,7 @@ export default function MultiAgentTile({ id, width, height }) {
       })
     } catch (e) {
       setError(e.message)
+      toCrew({ type: 'error', message: e.message })
     } finally {
       runningRef.current = false
       setRunning(false)
@@ -211,6 +258,7 @@ export default function MultiAgentTile({ id, width, height }) {
     <mesh position={[0, 0, 0.02]}>
       <planeGeometry args={[w, h]} />
       <meshBasicMaterial transparent opacity={0} depthWrite={false} side={THREE.DoubleSide} />
+      {showCrew && crew.order.length > 0 && <AgentCrew crew={crew} tileWidth={w} mediaId={id} />}
       <Html transform position={[0, 0, 0.01]} scale={scaleFactor} style={{ pointerEvents: 'none' }}>
         <style>{`
           @keyframes maBar{0%{left:-40%}100%{left:110%}}
@@ -239,6 +287,22 @@ export default function MultiAgentTile({ id, width, height }) {
               </span>
             )}
             {uiState === 'done' && <span style={{ color: '#4ade80', fontSize: '18px' }}>✓ tamamlandı</span>}
+            {!running && !phase && (
+              <button
+                onClick={(e) => { e.stopPropagation(); toggleDemo() }}
+                title="Ekibin nasıl çalıştığını token harcamadan izle"
+                style={{ ...btn(demo ? '#3b1d1d' : '#16121f', demo ? '#f87171' : '#a78bfa', demo ? '#7f1d1d' : '#3a2a5e'), padding: '4px 10px', fontSize: '15px' }}
+              >
+                {demo ? '■ Demoyu bitir' : '▶ Ekip demosu'}
+              </button>
+            )}
+            <button
+              onClick={(e) => { e.stopPropagation(); setCrewVisible(!showCrew) }}
+              title={showCrew ? 'Oda ekibini gizle' : 'Oda ekibini göster'}
+              style={{ ...btn('#16121f', showCrew ? '#c084fc' : '#4a3a6e', '#3a2a5e'), padding: '4px 10px', fontSize: '15px' }}
+            >
+              {showCrew ? '👥 Ekip' : '👥 Gizli'}
+            </button>
           </div>
 
           {/* Hata bandı */}
