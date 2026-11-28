@@ -242,6 +242,22 @@ test('Aşama 3: skill kullanan profiller (graf, blueprint, VS Code köprüsü) i
   }
 })
 
+// ─── Aşama 10b: 5 efor seviyesi ───────────────────────────────────────────────
+test('efor: 5 seviye --effort olarak geçer; oto/geçersiz → tile varsayılanı', () => {
+  const effortOf = (tile, effort) => {
+    const a = S.persistent({ tile, settings: { effort } }, ctx).args
+    const i = a.indexOf('--effort')
+    return i >= 0 ? a[i + 1] : null
+  }
+  for (const lv of ['low', 'medium', 'high', 'xhigh', 'max']) {
+    for (const tile of ['ai-session', 'roomchat', 'bluprint', 'roomsession', 'multiagent']) assert.equal(effortOf(tile, lv), lv, `${tile} ${lv}`)
+  }
+  for (const v of ['normal', undefined, '', 'bogus', 'ultracode']) {
+    assert.equal(effortOf('roomsession', v), 'medium', `roomsession ${v}`)
+    assert.equal(effortOf('ai-session', v), null, `ai-session ${v}`)   // bayrak yok → CLI kullanıcı ayarı
+  }
+})
+
 // ─── Yardımcılar ──────────────────────────────────────────────────────────────
 test('cliModel ve sabitler eskiyle aynı', () => {
   for (const m of [undefined, null, '', 'claude-fable-5', 'FABLE', 'opus', 'sonnet', 'claude-haiku-5-5']) {

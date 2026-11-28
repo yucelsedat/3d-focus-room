@@ -19,6 +19,7 @@ import * as Spawn from './server/sessions/spawnProfiles.js';
 import { cliModel, VERIFY_MODEL, PARTIAL_STREAM_TILES } from './server/sessions/spawnProfiles.js';
 import { registerLibraryRoutes } from './server/library.js';
 import { sanitizeTimeline, createEmptyTimeline, sanitizeTimelineName, noteToText, itemAssetUrls, TL_LIMITS } from './src/utils/timelineModel.js';
+import { normalizeEffortSetting, isEffortLevel } from './src/utils/effort.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename).replace('/src/server', '');
@@ -1917,11 +1918,15 @@ function parseSessionContent(raw) {
   const defaults = { sessionId: null, model: 'claude-fable-5', effort: 'normal', permissionMode: 'bypassPermissions' }
   if (!raw) return defaults
   if (!raw.startsWith('{')) return { ...defaults, sessionId: raw }
-  try { return { ...defaults, ...JSON.parse(raw) } } catch { return defaults }
+  try {
+    const o = { ...defaults, ...JSON.parse(raw) }
+    return { ...o, effort: normalizeEffortSetting(o.effort) }
+  } catch { return defaults }
 }
 
+// Aşama 10b: efor yalnız 5 seviyeden biri ya da 'normal' (oto) olarak saklanır.
 function formatSessionContent(obj) {
-  return JSON.stringify(obj)
+  return JSON.stringify('effort' in (obj || {}) ? { ...obj, effort: normalizeEffortSetting(obj.effort) } : obj)
 }
 
 // İnteraktif soru/onay tool'ları — HER izin modunda (bypass dahil) köprüye düşmeli:
@@ -2303,6 +2308,34 @@ app.get('/api/usage/daily', (req, res) => {
 // Kota ağırlıkları ve kaynakları (Kota Panosu tile'ı ve bench raporu için).
 app.get('/api/usage/weights', (req, res) => {
   res.json(QUOTA_WEIGHTS)
+})
+
+// ─── Efor (Aşama 10b: VS Code ile aynı 5 seviye) ─────────────────────────────
+// Arayüz "oto" seçiliyken fiilen uygulanacak seviyeyi gösterebilsin diye kullanıcının
+// kayıtlı seviyeleri (~/.claude/settings.json → modelSettings[model].effortLevel,
+// VS Code'un model seçicisinin yazdığı yer) ve üst düzey effortLevel okunur.
+// Çözümleme kuralları src/utils/effort.js → resolveAutoEffort.
+function readUserEffortSettings() {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'settings.json'), 'utf8'))
+    const userSaved = {}
+    for (const [model, v] of Object.entries(j.modelSettings || {})) {
+      if (isEffortLevel(v?.effortLevel)) userSaved[model] = v.effortLevel
+    }
+    return { userSaved, userTopLevel: isEffortLevel(j.effortLevel) ? j.effortLevel : null }
+  } catch { return { userSaved: {}, userTopLevel: null } }
+}
+app.get('/api/effort/defaults', (req, res) => {
+  res.json(readUserEffortSettings())
+})
+
+// Ayar güncellemesinde geçersiz efor → 400 (sessizce 'oto'ya düşmesin; UI hatası görünür olsun).
+app.patch(/^\/api\/(ai-session|roomchat|roomsession|bluprint)\/[^/]+\/settings$/, (req, res, next) => {
+  const e = req.body?.effort
+  if (e !== undefined && e !== 'normal' && !isEffortLevel(e)) {
+    return res.status(400).json({ error: `Geçersiz efor: ${e} (low, medium, high, xhigh, max ya da normal)` })
+  }
+  next()
 })
 
 // Spawns the claude CLI and streams its stream-json output to an SSE response.
