@@ -8,6 +8,8 @@ import { pasteRichTextAsMarkdown } from '../utils/richTextToMarkdown'
 import { mdTileWidth, MD_PX_PER_UNIT, MD_COL_PX_W } from '../utils/markdownRender'
 import { NotebookShelfMenu } from './canvas/NotebookShelf'
 import EffortPicker from './EffortPicker'
+import ModelOptions from './ModelOptions'
+import { DEFAULT_MODEL, normalizeModel } from '../utils/models'
 
 const micPulseStyle = `@keyframes micPulse { 0%,100%{opacity:1} 50%{opacity:0.35} }`
 
@@ -65,7 +67,7 @@ export function EditModal() {
   const clonedMedia    = useStore(s => s.tileClipboard)
   const setClonedMedia = useStore(s => s.setTileClipboard)
   const [syncGroupView, setSyncGroupView] = useState(null) // { id, members } — açık senkron grup listesi
-  const [sessionModel, setSessionModel]   = useState('claude-fable-5')
+  const [sessionModel, setSessionModel]   = useState(DEFAULT_MODEL)
   const [sessionEffort, setSessionEffort] = useState('normal')
   const [sessionPermMode, setSessionPermMode] = useState('bypassPermissions')
   // LoopFlow (yalnızca roomsession tile): Trigger + Verifiable Goal + Subagent
@@ -93,7 +95,7 @@ export function EditModal() {
     setLoopGoal(modalEdit.loop?.goal || '')
     setLoopSubagents(modalEdit.loop?.subagents || '')
     setLoopMaxIter(modalEdit.loop?.maxIterations || 8)
-    if (modalEdit.model) setSessionModel(modalEdit.model)
+    if (modalEdit.model) setSessionModel(normalizeModel(modalEdit.model))
     if (modalEdit.effort) setSessionEffort(modalEdit.effort)
     if (modalEdit.permissionMode) setSessionPermMode(modalEdit.permissionMode)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1374,10 +1376,7 @@ export function EditModal() {
                     onChange={e => setSessionModel(e.target.value)}
                     style={{ width: '100%', background: '#1a1a2e', border: '1px solid #333', color: '#e0e0e0', borderRadius: '6px', padding: '6px 10px', fontSize: '12px' }}
                   >
-                    <option value="claude-fable-5">Claude Fable 5 (Opus 4.7)</option>
-                    <option value="claude-opus-4-8">Claude Opus 4.8</option>
-                    <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
-                    <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5</option>
+                    <ModelOptions />
                   </select>
                 </div>
                 <div>
@@ -1417,10 +1416,7 @@ export function EditModal() {
                     onChange={e => setSessionModel(e.target.value)}
                     style={{ width: '100%', background: '#1a1a2e', border: '1px solid #333', color: '#e0e0e0', borderRadius: '6px', padding: '6px 10px', fontSize: '12px' }}
                   >
-                    <option value="claude-fable-5">Claude Fable 5 (Opus 4.7)</option>
-                    <option value="claude-opus-4-8">Claude Opus 4.8</option>
-                    <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
-                    <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5</option>
+                    <ModelOptions />
                   </select>
                 </div>
                 <div>
@@ -1460,10 +1456,7 @@ export function EditModal() {
                     onChange={e => setSessionModel(e.target.value)}
                     style={{ width: '100%', background: '#1a1a2e', border: '1px solid #333', color: '#e0e0e0', borderRadius: '6px', padding: '6px 10px', fontSize: '12px' }}
                   >
-                    <option value="claude-fable-5">Claude Fable 5 (Opus 4.7)</option>
-                    <option value="claude-opus-4-8">Claude Opus 4.8</option>
-                    <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
-                    <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5</option>
+                    <ModelOptions />
                   </select>
                 </div>
                 <div>
@@ -1620,10 +1613,7 @@ export function EditModal() {
                     onChange={e => setSessionModel(e.target.value)}
                     style={{ width: '100%', background: '#1a1a2e', border: '1px solid #333', color: '#e0e0e0', borderRadius: '6px', padding: '6px 10px', fontSize: '12px' }}
                   >
-                    <option value="claude-fable-5">Claude Fable 5 (Opus 4.7)</option>
-                    <option value="claude-opus-4-8">Claude Opus 4.8</option>
-                    <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
-                    <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5</option>
+                    <ModelOptions />
                   </select>
                 </div>
                 <div>

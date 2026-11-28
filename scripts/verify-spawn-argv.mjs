@@ -266,11 +266,35 @@ test('efor: 5 seviye --effort olarak geçer; oto/geçersiz → tile varsayılan�
 
 // ─── Yardımcılar ──────────────────────────────────────────────────────────────
 test('cliModel ve sabitler eskiyle aynı', () => {
-  for (const m of [undefined, null, '', 'claude-fable-5', 'FABLE', 'opus', 'sonnet', 'claude-haiku-5-5']) {
+  for (const m of [undefined, null, '', 'claude-fable-5', 'opus', 'sonnet', 'claude-haiku-5-5']) {
     assert.equal(S.cliModel(m), cliModel(m))
   }
   assert.equal(S.VERIFY_MODEL, AS3_VERIFY_MODEL)   // Aşama 3 bilinçli değişiklik
   assert.deepEqual([...S.PARTIAL_STREAM_TILES].sort(), [...PARTIAL_STREAM_TILES].sort())
+})
+
+// Model listesi düzeltmesi (bilinçli değişiklik): eskiden HER fable* 'opus'a çevriliyordu,
+// "Fable" seçen oturum gerçekte Opus'ta koşuyordu. Artık yalnız eski kayıtlı
+// `claude-fable-5` 'opus'a gider; güncel Fable 5.2 ve 'fable' takma adı CLI'a olduğu gibi geçer.
+test('cliModel: güncel modeller olduğu gibi geçer, eski claude-fable-5 opus kalır', () => {
+  assert.equal(S.cliModel('claude-fable-5'), 'opus')
+  for (const m of ['claude-fable-5-2', 'fable', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-4-8']) {
+    assert.equal(S.cliModel(m), m)
+  }
+})
+
+test('persistent: döngü tile yedek modeli tam adlarda da kurulur', () => {
+  const fb = (model) => {
+    const { args } = S.persistent({ tile: 'roomsession', settings: { model } }, ctx)
+    const i = args.indexOf('--fallback-model')
+    return i < 0 ? null : args[i + 1]
+  }
+  assert.equal(fb('claude-opus-5-5'), 'sonnet')
+  assert.equal(fb('claude-opus-4-8'), 'sonnet')
+  assert.equal(fb('claude-fable-5-2'), 'opus')
+  assert.equal(fb(undefined), 'sonnet')
+  assert.equal(fb('claude-sonnet-5-5'), null)
+  assert.equal(fb('claude-haiku-5-5'), null)
 })
 
 console.log(`✓ ${passed} kontrol geçti`)

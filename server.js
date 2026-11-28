@@ -20,6 +20,7 @@ import { cliModel, VERIFY_MODEL, PARTIAL_STREAM_TILES } from './server/sessions/
 import { registerLibraryRoutes } from './server/library.js';
 import { sanitizeTimeline, createEmptyTimeline, sanitizeTimelineName, noteToText, itemAssetUrls, TL_LIMITS } from './src/utils/timelineModel.js';
 import { normalizeEffortSetting, isEffortLevel } from './src/utils/effort.js';
+import { DEFAULT_MODEL } from './src/utils/models.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename).replace('/src/server', '');
@@ -1915,7 +1916,7 @@ function getLiveSession() {
 // media.content stores JSON: { sessionId?, model, effort }
 // Backward compat: plain session ID string → treat as sessionId
 function parseSessionContent(raw) {
-  const defaults = { sessionId: null, model: 'claude-fable-5', effort: 'normal', permissionMode: 'bypassPermissions' }
+  const defaults = { sessionId: null, model: DEFAULT_MODEL, effort: 'normal', permissionMode: 'bypassPermissions' }
   if (!raw) return defaults
   if (!raw.startsWith('{')) return { ...defaults, sessionId: raw }
   try {
@@ -2254,6 +2255,19 @@ function mainAssistantUsage(ev) {
   return ev.message?.usage || null
 }
 
+// Bağlam barı: result.usage turdaki TÜM API isteklerinin TOPLAMIDIR (14 araç çağrılı
+// bir turda ~697K "girdi", gerçek bağlam ~66K). Bağlam doluluğu = turun SON ana-konuşma
+// isteğinin girdisi (fresh + cache okuma + cache yazma). Yoksa usage.iterations[0]
+// (turun son isteği, bkz. quotaLedger.js), o da yoksa toplam (tek istekli turda aynı).
+function contextUsageOf(lastUsage, resultUsage) {
+  const u = lastUsage || resultUsage?.iterations?.[0] || resultUsage
+  if (!u) return null
+  const fresh = u.input_tokens || 0
+  const cached = u.cache_read_input_tokens || 0
+  const created = u.cache_creation_input_tokens || 0
+  return { used: fresh + cached + created, fresh, cached, created, source: lastUsage ? 'last' : (resultUsage?.iterations?.[0] ? 'iterations' : 'sum') }
+}
+
 // rec: quotaRecord() çıktısı (tur kaydı). Eski çağrı biçimi (ham usage) kabul edilmez —
 // tüm çağıranlar Aşama 1'de tur kaydına geçti.
 function recordGlobalUsage(tileType, rec) {
@@ -2363,6 +2377,7 @@ function streamClaudeToSSE(res, args, opts = {}) {
   let heartbeat = null
   let sawResult = false
   let firstUsage = null   // Aşama 1 düzeltmesi: turun ilk isteği (soğuk tur tespiti)
+  let lastUsage = null    // bağlam barı: turun son ana-konuşma isteği
   let toolChars = 0       // turdaki araç sonucu karakteri
 
   function finish() {
@@ -2392,9 +2407,12 @@ function streamClaudeToSSE(res, args, opts = {}) {
     if (!line.trim()) return false
     try {
       const ev = JSON.parse(line)
-      if (!firstUsage) firstUsage = mainAssistantUsage(ev)
+      const mainUsage = mainAssistantUsage(ev)
+      if (!firstUsage) firstUsage = mainUsage
+      if (mainUsage) lastUsage = mainUsage
       toolChars += toolResultCharsOf(ev)
       if (ev.type === 'result' && ev.usage) {
+        ev.contextUsage = contextUsageOf(lastUsage, ev.usage)
         // Tek-atış süreç: modelUsage birikimli ama tek result olduğundan delta = tamamı.
         const model = cliArgValue(args, '--model')
         const rec = quotaRecord(ev, model, null, firstUsage, toolChars)
@@ -2659,10 +2677,14 @@ class PersistentSession {
     // turn sink'ine (makeTurnSink) aynı olayla gider. modelUsage süreç boyunca
     // birikimli: delta için bir önceki snapshot kullanılır (respawn'da sıfırlanır).
     let quotaRec = null
-    if (!this._turnFirstUsage) this._turnFirstUsage = mainAssistantUsage(ev)
+    const mainUsage = mainAssistantUsage(ev)
+    if (!this._turnFirstUsage) this._turnFirstUsage = mainUsage
+    if (mainUsage) this._turnLastUsage = mainUsage
     this._turnToolChars = (this._turnToolChars || 0) + toolResultCharsOf(ev)
     if (ev.type === 'result' && ev.usage) {
       quotaRec = quotaRecord(ev, cliModel(this.settings.model), this._prevModelUsage, this._turnFirstUsage, this._turnToolChars)
+      ev.contextUsage = contextUsageOf(this._turnLastUsage, ev.usage)
+      this._turnLastUsage = null
       this._turnFirstUsage = null   // sonraki tur kendi ilk isteğini yakalar
       this._turnToolChars = 0
       if (ev.modelUsage) this._prevModelUsage = ev.modelUsage
@@ -3314,7 +3336,7 @@ app.post('/api/session', async (req, res) => {
         rotY: parseFloat(rot[1]) || 0,
         rotZ: parseFloat(rot[2]) || 0,
         rotOrder: String(rot[3] || 'XYZ'),
-        content: formatSessionContent({ model: model || 'claude-fable-5', effort: effort || 'normal', permissionMode: permissionMode || 'bypassPermissions' }),
+        content: formatSessionContent({ model: model || DEFAULT_MODEL, effort: effort || 'normal', permissionMode: permissionMode || 'bypassPermissions' }),
       },
     });
     res.json(serializeMedia(media));
@@ -3377,7 +3399,7 @@ app.post('/api/ai-session/message', async (req, res) => {
   const { mediaId, message } = req.body;
   if (!message?.trim()) return res.status(400).json({ error: 'Mesaj gerekli' });
 
-  let settings = { sessionId: null, model: 'claude-fable-5', effort: 'normal', permissionMode: 'bypassPermissions' }
+  let settings = { sessionId: null, model: DEFAULT_MODEL, effort: 'normal', permissionMode: 'bypassPermissions' }
   try {
     const media = await prisma.media.findUnique({ where: { id: BigInt(mediaId) } })
     if (media) settings = parseSessionContent(media.content)
@@ -3537,7 +3559,7 @@ app.post('/api/roomchat', async (req, res) => {
         rotY: parseFloat(rot[1]) || 0,
         rotZ: parseFloat(rot[2]) || 0,
         rotOrder: String(rot[3] || 'XYZ'),
-        content: formatSessionContent({ model: model || 'claude-fable-5', effort: effort || 'normal', permissionMode: permissionMode || 'bypassPermissions' }),
+        content: formatSessionContent({ model: model || DEFAULT_MODEL, effort: effort || 'normal', permissionMode: permissionMode || 'bypassPermissions' }),
       },
     })
     res.json(serializeMedia(media))
@@ -3766,7 +3788,7 @@ app.post('/api/roomsession', async (req, res) => {
         rotY: parseFloat(rot[1]) || 0,
         rotZ: parseFloat(rot[2]) || 0,
         rotOrder: String(rot[3] || 'XYZ'),
-        content: formatSessionContent({ model: model || 'claude-fable-5', effort: effort || 'normal', permissionMode: permissionMode || 'bypassPermissions', ...(loop && loop.goal ? { loop } : {}) }),
+        content: formatSessionContent({ model: model || DEFAULT_MODEL, effort: effort || 'normal', permissionMode: permissionMode || 'bypassPermissions', ...(loop && loop.goal ? { loop } : {}) }),
       },
     });
     // Odanın izole proje klasörünü oluştur
@@ -4754,7 +4776,7 @@ app.post('/api/multiagent', async (req, res) => {
         rotZ: parseFloat(rot[2]) || 0,
         rotOrder: String(rot[3] || 'XYZ'),
         content: formatSessionContent({
-          model: model || 'claude-fable-5', effort: effort || 'normal',
+          model: model || DEFAULT_MODEL, effort: effort || 'normal',
           permissionMode: permissionMode || 'bypassPermissions',
           idea: String(idea || ''), status: 'draft',
         }),
@@ -5049,7 +5071,7 @@ app.post('/api/bluprint', async (req, res) => {
         rotY: parseFloat(rot[1]) || 0,
         rotZ: parseFloat(rot[2]) || 0,
         rotOrder: String(rot[3] || 'XYZ'),
-        content: formatSessionContent({ model: model || 'claude-fable-5', effort: effort || 'normal', permissionMode: permissionMode || 'bypassPermissions', skill: BLUEPRINT_SKILLS[skill] ? skill : 'reconstruct', scope: (scope || '').trim() }),
+        content: formatSessionContent({ model: model || DEFAULT_MODEL, effort: effort || 'normal', permissionMode: permissionMode || 'bypassPermissions', skill: BLUEPRINT_SKILLS[skill] ? skill : 'reconstruct', scope: (scope || '').trim() }),
       },
     })
     // Odanın izole proje klasörünü garanti et (reconstruct'ın kaynağı)
