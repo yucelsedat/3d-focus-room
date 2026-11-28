@@ -1,0 +1,50 @@
+{
+  "scenario": "roomsession-api-plus-chat",
+  "label": "par-plus-chat-r3",
+  "note": "roomsession sohbet — api-plus hedefi tek mesaj; VS Code kolu ile birebir aynı görev",
+  "startedAt": "2026-11-28T13:29:00.414Z",
+  "finishedAt": "2026-11-28T13:29:03.179Z",
+  "durationSec": 3,
+  "mediaId": 1795872540465,
+  "error": null,
+  "tileModel": null,
+  "functional": {
+    "ok": false,
+    "reason": "package.json yok",
+    "checks": {}
+  },
+  "verifyFalsePositive": null,
+  "usageDelta": {
+    "roomsession": {
+      "calls": 1,
+      "input": 0,
+      "cacheWrite": 0,
+      "cacheRead": 0,
+      "output": 0,
+      "processedTotal": 0,
+      "quotaPoints": 0,
+      "turns": 1,
+      "coldTurns": 0,
+      "cw1h": 0,
+      "cw5m": 0,
+      "thinking": 0,
+      "toolResultChars": 0
+    }
+  },
+  "totals": {
+    "calls": 1,
+    "input": 0,
+    "cacheWrite": 0,
+    "cacheRead": 0,
+    "output": 0,
+    "processedTotal": 0,
+    "quotaPoints": 0,
+    "turns": 1,
+    "coldTurns": 0,
+    "cw1h": 0,
+    "cw5m": 0,
+    "thinking": 0,
+    "toolResultChars": 0
+  },
+  "recall": null
+}

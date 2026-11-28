@@ -1,0 +1,158 @@
+{
+  "scenario": "roomsession-chat3",
+  "arm": "vscode-eq",
+  "label": "par-c3-vsc-r1",
+  "note": "VS Code eşdeğeri: kullanıcının tam ayarları, Focus Room bayrakları yok (scripts/parity-vscode.mjs)",
+  "startedAt": "2026-11-28T13:20:26.717Z",
+  "finishedAt": "2026-11-28T13:20:52.297Z",
+  "durationSec": 26,
+  "error": null,
+  "model": null,
+  "init": {
+    "model": "claude-opus-5-5",
+    "tools": 24,
+    "mcpServers": [
+      "context7:pending",
+      "github:pending",
+      "exa:pending",
+      "tavily:pending",
+      "blender:pending",
+      "claude.ai Claude Docs:pending",
+      "claude.ai Google Drive:needs-auth"
+    ],
+    "skills": 56
+  },
+  "functional": {
+    "ok": true,
+    "checks": {
+      "pkgName": true,
+      "startScript": true,
+      "prints": true
+    }
+  },
+  "totals": {
+    "calls": 3,
+    "input": 16,
+    "cacheWrite": 21349,
+    "cacheRead": 166791,
+    "output": 474,
+    "processedTotal": 188630,
+    "quotaPoints": 0.009101,
+    "cw1h": 21349,
+    "cw5m": 0,
+    "thinking": 93,
+    "turns": 6,
+    "coldTurns": 1,
+    "toolResultChars": 373,
+    "quotaByFamily": {
+      "opus": 0.009101
+    }
+  },
+  "turns": [
+    {
+      "usage": {
+        "input": 4,
+        "output": 253,
+        "cacheWrite": 20974,
+        "cacheRead": 37230,
+        "cw1h": 20974,
+        "cw5m": 0,
+        "thinking": 93
+      },
+      "points": 0.0074166250000000005,
+      "cold": true,
+      "numTurns": 2,
+      "tools": 1,
+      "toolResultChars": 185,
+      "isError": false,
+      "modelUsage": {
+        "claude-opus-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 253,
+          "cacheReadInputTokens": 37230,
+          "cacheCreationInputTokens": 20974,
+          "webSearchRequests": 0,
+          "costUSD": 0.180314,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 93,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 20974,
+          "canonicalModel": "claude-opus-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      }
+    },
+    {
+      "usage": {
+        "input": 6,
+        "output": 130,
+        "cacheWrite": 247,
+        "cacheRead": 64543,
+        "cw1h": 247,
+        "cw5m": 0,
+        "thinking": 0
+      },
+      "points": 0.0009006545289855073,
+      "cold": false,
+      "numTurns": 2,
+      "tools": 1,
+      "toolResultChars": 181,
+      "isError": false,
+      "modelUsage": {
+        "claude-opus-5-5": {
+          "inputTokens": 10,
+          "outputTokens": 383,
+          "cacheReadInputTokens": 101773,
+          "cacheCreationInputTokens": 21221,
+          "webSearchRequests": 0,
+          "costUSD": 0.1978226,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 93,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 21221,
+          "canonicalModel": "claude-opus-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      }
+    },
+    {
+      "usage": {
+        "input": 6,
+        "output": 91,
+        "cacheWrite": 128,
+        "cacheRead": 65018,
+        "cw1h": 128,
+        "cw5m": 0,
+        "thinking": 0
+      },
+      "points": 0.0007826427536231883,
+      "cold": false,
+      "numTurns": 2,
+      "tools": 1,
+      "toolResultChars": 7,
+      "isError": false,
+      "modelUsage": {
+        "claude-opus-5-5": {
+          "inputTokens": 16,
+          "outputTokens": 474,
+          "cacheReadInputTokens": 166791,
+          "cacheCreationInputTokens": 21349,
+          "webSearchRequests": 0,
+          "costUSD": 0.2136942,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 93,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 21349,
+          "canonicalModel": "claude-opus-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      }
+    }
+  ]
+}

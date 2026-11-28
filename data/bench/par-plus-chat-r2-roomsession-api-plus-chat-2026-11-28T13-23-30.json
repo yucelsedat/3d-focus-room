@@ -1,0 +1,62 @@
+{
+  "scenario": "roomsession-api-plus-chat",
+  "label": "par-plus-chat-r2",
+  "note": "roomsession sohbet — api-plus hedefi tek mesaj; VS Code kolu ile birebir aynı görev",
+  "startedAt": "2026-11-28T13:23:30.079Z",
+  "finishedAt": "2026-11-28T13:24:35.948Z",
+  "durationSec": 66,
+  "mediaId": 1795872210105,
+  "error": null,
+  "tileModel": null,
+  "functional": {
+    "ok": true,
+    "checks": {
+      "post": true,
+      "get": true,
+      "put": true,
+      "delete": true,
+      "deletedGone": true,
+      "notFound404": true,
+      "validation400": true,
+      "putValidation400": true,
+      "delete404": true,
+      "filter": true,
+      "pagination": true,
+      "npmTest": true
+    }
+  },
+  "verifyFalsePositive": null,
+  "usageDelta": {
+    "roomsession": {
+      "calls": 1,
+      "input": 10,
+      "cacheWrite": 12748,
+      "cacheRead": 84886,
+      "output": 6178,
+      "processedTotal": 103822,
+      "quotaPoints": 0.018127,
+      "turns": 5,
+      "coldTurns": 1,
+      "cw1h": 12748,
+      "cw5m": 0,
+      "thinking": 219,
+      "toolResultChars": 792
+    }
+  },
+  "totals": {
+    "calls": 1,
+    "input": 10,
+    "cacheWrite": 12748,
+    "cacheRead": 84886,
+    "output": 6178,
+    "processedTotal": 103822,
+    "quotaPoints": 0.018127,
+    "turns": 5,
+    "coldTurns": 1,
+    "cw1h": 12748,
+    "cw5m": 0,
+    "thinking": 219,
+    "toolResultChars": 792
+  },
+  "recall": null
+}

@@ -1,0 +1,97 @@
+{
+  "scenario": "roomsession-api-plus-chat",
+  "arm": "vscode-eq",
+  "label": "par-plus-vsc-r2",
+  "note": "VS Code eşdeğeri: kullanıcının tam ayarları, Focus Room bayrakları yok (scripts/parity-vscode.mjs)",
+  "startedAt": "2026-11-28T13:21:48.651Z",
+  "finishedAt": "2026-11-28T13:23:07.538Z",
+  "durationSec": 79,
+  "error": null,
+  "model": null,
+  "init": {
+    "model": "claude-opus-5-5",
+    "tools": 24,
+    "mcpServers": [
+      "context7:pending",
+      "github:pending",
+      "exa:pending",
+      "tavily:pending",
+      "blender:pending",
+      "claude.ai Claude Docs:pending",
+      "claude.ai Google Drive:needs-auth"
+    ],
+    "skills": 56
+  },
+  "functional": {
+    "ok": true,
+    "checks": {
+      "post": true,
+      "get": true,
+      "put": true,
+      "delete": true,
+      "deletedGone": true,
+      "notFound404": true,
+      "validation400": true,
+      "putValidation400": true,
+      "delete404": true,
+      "filter": true,
+      "pagination": true,
+      "npmTest": true
+    }
+  },
+  "totals": {
+    "calls": 1,
+    "input": 14,
+    "cacheWrite": 27476,
+    "cacheRead": 214140,
+    "output": 7073,
+    "processedTotal": 248703,
+    "quotaPoints": 0.025754,
+    "cw1h": 27476,
+    "cw5m": 0,
+    "thinking": 519,
+    "turns": 7,
+    "coldTurns": 1,
+    "toolResultChars": 985,
+    "quotaByFamily": {
+      "opus": 0.025754
+    }
+  },
+  "turns": [
+    {
+      "usage": {
+        "input": 14,
+        "output": 7073,
+        "cacheWrite": 27476,
+        "cacheRead": 214140,
+        "cw1h": 27476,
+        "cw5m": 0,
+        "thinking": 519
+      },
+      "points": 0.02575383695652174,
+      "cold": true,
+      "numTurns": 7,
+      "tools": 6,
+      "toolResultChars": 985,
+      "isError": false,
+      "modelUsage": {
+        "claude-opus-5-5": {
+          "inputTokens": 14,
+          "outputTokens": 7073,
+          "cacheReadInputTokens": 214140,
+          "cacheCreationInputTokens": 27476,
+          "webSearchRequests": 0,
+          "costUSD": 0.4041519999999999,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 519,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 27476,
+          "canonicalModel": "claude-opus-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      }
+    }
+  ]
+}

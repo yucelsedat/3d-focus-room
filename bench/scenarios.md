@@ -64,3 +64,11 @@ Sonuç: `data/bench/<label>-<senaryo>-<ts>.json`
 - **Ne ölçer:** 5 dk'yı aşan boşluktan sonra 2./3. turun soğuk mu (prefix yeniden yazılır)
   sıcak mı (okunur) olduğu; `coldTurns`, `cw5m`/`cw1h`, `quotaPoints`. Süreç 15 dk idle
   sınırı sayesinde canlı kalır, yani fark respawn'dan değil TTL'den gelir.
+
+## 6. VS Code paritesi (Aşama 10) — `roomsession-api-plus-chat`, `roomsession-chat3`
+
+Tile **sohbet** kolları: hedef/mesajlar `chatPromptsFrom` ile başka senaryodan alınır
+(api-plus hedefi tek mesaj; chat-idlegap'in 3 mesajı boşluksuz). Karşı kol
+`scripts/parity-vscode.mjs` aynı mesajları kullanıcının tam ayarlarıyla çalışan düz
+`claude` sürecine verir. Kalite: `--check-only <dir> --plus` / `--chat3`. Sonuç: `bench/ASAMA10.md`.
+
