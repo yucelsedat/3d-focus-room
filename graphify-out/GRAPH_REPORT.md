@@ -1,77 +1,83 @@
-# Graph Report - .  (2026-11-28)
+# Graph Report - focus-room-main  (2026-11-28)
 
 ## Corpus Check
-- 177 files · ~246,778 words
+- 160 files · ~250,586 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 1414 nodes · 2477 edges · 38 communities detected
-- Extraction: 80% EXTRACTED · 20% INFERRED · 0% AMBIGUOUS · INFERRED: 506 edges (avg confidence: 0.8)
+- 1437 nodes · 2457 edges · 44 communities detected
+- Extraction: 79% EXTRACTED · 21% INFERRED · 0% AMBIGUOUS · INFERRED: 524 edges (avg confidence: 0.8)
 - Token cost: 0 input · 0 output
 
 ## Community Hubs (Navigation)
-- [[_COMMUNITY_Backend Sunucu ve Session Çekirdeği|Backend Sunucu ve Session Çekirdeği]]
-- [[_COMMUNITY_HTMLZengin Metin → Markdown|HTML/Zengin Metin → Markdown]]
-- [[_COMMUNITY_Kitaplık ve Defter Planı|Kitaplık ve Defter Planı]]
-- [[_COMMUNITY_Zaman Çizelgesi ve Takvim Notları|Zaman Çizelgesi ve Takvim Notları]]
-- [[_COMMUNITY_Defter Ekranı ve Haftalık Düzen|Defter Ekranı ve Haftalık Düzen]]
-- [[_COMMUNITY_Not Blokları ve Pano Kartları|Not Blokları ve Pano Kartları]]
-- [[_COMMUNITY_Canvas ve Ok Katmanı|Canvas ve Ok Katmanı]]
-- [[_COMMUNITY_Kota Ölçümü (Aşama 1)|Kota Ölçümü (Aşama 1)]]
-- [[_COMMUNITY_Kitaplık İstemci API'si|Kitaplık İstemci API'si]]
-- [[_COMMUNITY_Bench, Ajan Koruma ve Model Kararları|Bench, Ajan Koruma ve Model Kararları]]
-- [[_COMMUNITY_Spawn Profilleri ve Diyeti (Aşama 2-3)|Spawn Profilleri ve Diyeti (Aşama 2-3)]]
-- [[_COMMUNITY_Görsel Ekler ve Pano|Görsel Ekler ve Pano]]
-- [[_COMMUNITY_Defter Teması ve Alt Çubuk|Defter Teması ve Alt Çubuk]]
-- [[_COMMUNITY_Markdown Görünümü ve Metin Birimleri|Markdown Görünümü ve Metin Birimleri]]
-- [[_COMMUNITY_Not Görselleri ve Yerleşim|Not Görselleri ve Yerleşim]]
+- [[_COMMUNITY_Sunucu Çekirdeği ve Kota Defteri|Sunucu Çekirdeği ve Kota Defteri]]
+- [[_COMMUNITY_Session Maliyet Raporları (Aşama 1-10)|Session Maliyet Raporları (Aşama 1-10)]]
+- [[_COMMUNITY_Zengin Metin → Markdown Dönüşümü|Zengin Metin → Markdown Dönüşümü]]
+- [[_COMMUNITY_Zaman Çizelgesi ve Takvim Modeli|Zaman Çizelgesi ve Takvim Modeli]]
+- [[_COMMUNITY_Medya Tile'ları ve Kütüphane Formu|Medya Tile'ları ve Kütüphane Formu]]
+- [[_COMMUNITY_Defter Blokları, İşaretler, Pano|Defter Blokları, İşaretler, Pano]]
+- [[_COMMUNITY_Canvas Kartları ve Markdown Çizimi|Canvas Kartları ve Markdown Çizimi]]
+- [[_COMMUNITY_Kütüphane İstemci API'si|Kütüphane İstemci API'si]]
+- [[_COMMUNITY_Markdown Görünümü ve Kopyalama|Markdown Görünümü ve Kopyalama]]
+- [[_COMMUNITY_Defter Ekranı ve GIF Kareleri|Defter Ekranı ve GIF Kareleri]]
+- [[_COMMUNITY_Defter Düzeni ve ISO Haftalar|Defter Düzeni ve ISO Haftalar]]
+- [[_COMMUNITY_KütüphaneDefter Planları|Kütüphane/Defter Planları]]
+- [[_COMMUNITY_Ekler ve Pano Yapıştırma|Ekler ve Pano Yapıştırma]]
+- [[_COMMUNITY_Blok Ayrıştırma ve Görsel Düzeni|Blok Ayrıştırma ve Görsel Düzeni]]
 - [[_COMMUNITY_Kitaplık Rafı ve Kapaklar|Kitaplık Rafı ve Kapaklar]]
-- [[_COMMUNITY_Medya Overlay Tile'ları|Medya Overlay Tile'ları]]
-- [[_COMMUNITY_Kapılar ve Oyuncu Çarpışması|Kapılar ve Oyuncu Çarpışması]]
-- [[_COMMUNITY_Çizim Modu ve Kontur|Çizim Modu ve Kontur]]
-- [[_COMMUNITY_README ve Genel Plan|README ve Genel Plan]]
-- [[_COMMUNITY_Düzenleme Modalı ve Sesli Not|Düzenleme Modalı ve Sesli Not]]
-- [[_COMMUNITY_Markdown Kopyalama|Markdown Kopyalama]]
-- [[_COMMUNITY_Markdown Düzenleme (EnterKod)|Markdown Düzenleme (Enter/Kod)]]
+- [[_COMMUNITY_Tema ve El Yazısı Arayüzü|Tema ve El Yazısı Arayüzü]]
+- [[_COMMUNITY_Bench ve VS Code Parite Betikleri|Bench ve VS Code Parite Betikleri]]
+- [[_COMMUNITY_Oyuncu Hareketi ve Kapılar|Oyuncu Hareketi ve Kapılar]]
+- [[_COMMUNITY_Çizim Vuruşları|Çizim Vuruşları]]
+- [[_COMMUNITY_Kenar Durumları ve Güvenlik Kararları|Kenar Durumları ve Güvenlik Kararları]]
+- [[_COMMUNITY_Tile Oluşturma Modalı ve Yapışkan Not|Tile Oluşturma Modalı ve Yapışkan Not]]
+- [[_COMMUNITY_Efor Seviyeleri ve Seçici|Efor Seviyeleri ve Seçici]]
+- [[_COMMUNITY_Markdown Düzenleme Kısayolları|Markdown Düzenleme Kısayolları]]
 - [[_COMMUNITY_Dünya Seçimi Ekranı|Dünya Seçimi Ekranı]]
-- [[_COMMUNITY_Oda Doku Çıkarma (Python)|Oda Doku Çıkarma (Python)]]
-- [[_COMMUNITY_Google Hesap Yardımcıları|Google Hesap Yardımcıları]]
-- [[_COMMUNITY_Uygulama Kökü ve Hata Sınırı|Uygulama Kökü ve Hata Sınırı]]
-- [[_COMMUNITY_Oda Navigasyon HUD|Oda Navigasyon HUD]]
+- [[_COMMUNITY_Oda Dokusu Çıkarma|Oda Dokusu Çıkarma]]
+- [[_COMMUNITY_Google Hesabı Bağlantısı|Google Hesabı Bağlantısı]]
+- [[_COMMUNITY_Uygulama Kökü|Uygulama Kökü]]
+- [[_COMMUNITY_Oda Gezinme HUD'u|Oda Gezinme HUD'u]]
 - [[_COMMUNITY_Pano Izgarası|Pano Izgarası]]
-- [[_COMMUNITY_Vurgulama Katmanı|Vurgulama Katmanı]]
-- [[_COMMUNITY_Blok Seçim Çubuğu|Blok Seçim Çubuğu]]
-- [[_COMMUNITY_Kota Satırı Arayüzü (Aşama 8)|Kota Satırı Arayüzü (Aşama 8)]]
-- [[_COMMUNITY_Uygulama Görselleri ve Logolar|Uygulama Görselleri ve Logolar]]
-- [[_COMMUNITY_GIF Kare Worker'ı|GIF Kare Worker'ı]]
-- [[_COMMUNITY_Oda Ayarları Modalı|Oda Ayarları Modalı]]
-- [[_COMMUNITY_highlightPaths (3)|highlightPaths (3)]]
-- [[_COMMUNITY_geometry (3)|geometry (3)]]
-- [[_COMMUNITY_plan (1)|plan (1)]]
+- [[_COMMUNITY_Vurgu Kalemi Katmanı|Vurgu Kalemi Katmanı]]
+- [[_COMMUNITY_Kota Satırı Arayüzü|Kota Satırı Arayüzü]]
+- [[_COMMUNITY_Blok Seçimi Çubuğu|Blok Seçimi Çubuğu]]
+- [[_COMMUNITY_Proje Görselleri|Proje Görselleri]]
+- [[_COMMUNITY_GIF Kare İşçisi|GIF Kare İşçisi]]
+- [[_COMMUNITY_Oda Oluşturma Modalı|Oda Oluşturma Modalı]]
+- [[_COMMUNITY_Vurgu Yolları|Vurgu Yolları]]
+- [[_COMMUNITY_Blok Geometrisi|Blok Geometrisi]]
+- [[_COMMUNITY_Plan Notu|Plan Notu]]
+- [[_COMMUNITY_Kütüphane Kararı A|Kütüphane Kararı A]]
+- [[_COMMUNITY_Kütüphane Kararı B|Kütüphane Kararı B]]
+- [[_COMMUNITY_Kütüphane Kararı C|Kütüphane Kararı C]]
+- [[_COMMUNITY_Defter Kararı A|Defter Kararı A]]
+- [[_COMMUNITY_Defter Kararı B|Defter Kararı B]]
+- [[_COMMUNITY_Defter Kararı C|Defter Kararı C]]
 
 ## God Nodes (most connected - your core abstractions)
-1. `join()` - 63 edges
-2. `test()` - 51 edges
-3. `replace()` - 50 edges
+1. `join()` - 66 edges
+2. `test()` - 56 edges
+3. `replace()` - 51 edges
 4. `call()` - 47 edges
-5. `PersistentSession` - 28 edges
+5. `PersistentSession` - 23 edges
 6. `clipboardToMarkdown()` - 18 edges
-7. `LoopRunner` - 17 edges
-8. `all-books: Home = Seyir Defteri Library` - 17 edges
-9. `registerLibraryRoutes()` - 14 edges
-10. `formatRange()` - 14 edges
+7. `formatRange()` - 14 edges
+8. `Session Tiles Roadmap (Asama 1-9)` - 14 edges
+9. `ASAMA 3 Report: Spawn diet` - 14 edges
+10. `persistent()` - 13 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `checkTodoApiPlus()` --semantically_similar_to--> `Deterministic oracle (oracle.js / oracle.json)`  [INFERRED] [semantically similar]
-  /home/sedat/projects/GAMES/focus-room-main/scripts/bench.mjs → SESSION-YOL-HARITASI.md
-- `FOCUS_ROOM_LOOP_EPOCH switch` --references--> `LoopRunner`  [INFERRED]
-  bench/ASAMA5.md → /home/sedat/projects/GAMES/focus-room-main/server.js
+  scripts/bench.mjs → SESSION-YOL-HARITASI.md
 - `HabitPage()` --shares_data_with--> `ShelfHabit`  [INFERRED]
   /home/sedat/projects/games/focus-room-main/src/pages/library/notebook/HabitPage.jsx → ALL-BOOKS-PLAN.md
-- `Kill → Resume Canlı Testi (PAPATYA-42, ilk-tur cacheWrite 554)` --references--> `PersistentSession`  [INFERRED]
-  bench/FAZ3.md → /home/sedat/projects/GAMES/focus-room-main/server.js
-- `--exclude-dynamic-system-prompt-sections (6 spawn noktası)` --references--> `PersistentSession`  [EXTRACTED]
-  bench/FAZ2.md → /home/sedat/projects/GAMES/focus-room-main/server.js
+- `PersistentSession` --references--> `Kill → Resume Canlı Testi (PAPATYA-42, ilk-tur cacheWrite 554)`  [INFERRED]
+  server.js → bench/FAZ3.md
+- `verifyGoal()` --references--> `verify false-positive finding retracted`  [INFERRED]
+  server.js → bench/ASAMA5.md
+- `LoopRunner` --references--> `FOCUS_ROOM_LOOP_EPOCH switch`  [INFERRED]
+  server.js → bench/ASAMA5.md
 
 ## Hyperedges (group relationships)
 - **Genel-Fix Güvenlik Bulguları (server.js girdi doğrulama açıkları)** — plan_slide_from_path_vuln, plan_fetch_url_ssrf, plan_multer_sanitization, plan_genel_fix_plani [EXTRACTED 1.00]
@@ -82,95 +88,95 @@
 
 ## Communities
 
-### Community 0 - "Backend Sunucu ve Session Çekirdeği"
-Cohesion: 0.02
-Nodes (86): frameDelayMs(), getGifFrames(), planGif(), pump(), status(), migrate(), readJson(), Faz 5 Fork B — Routing Varsayılanı (direct vs team) (+78 more)
-
-### Community 1 - "HTML/Zengin Metin → Markdown"
-Cohesion: 0.04
-Nodes (92): attachmentUrl(), openAttachment(), blockRanges(), blocksFromMarkdown(), counted(), finish(), isHeadingBlock(), isSeparator() (+84 more)
-
-### Community 2 - "Kitaplık ve Defter Planı"
+### Community 0 - "Sunucu Çekirdeği ve Kota Defteri"
 Cohesion: 0.03
-Nodes (63): Date-based ref (YYYYMMDD) for agenda, all-books: Home = Seyir Defteri Library, Drawing Mode (pen/eraser/select), Pano corkboard tab (/pano), Responsive shelf bays (2D grid), RN to Web Component Mapping, Routes: / library, /worlds, /notebook?id=, Rationale: library server code in module, not server.js monolith (+55 more)
+Nodes (83): migrate(), readJson(), accumulate(), estimateLegacyPoints(), isColdTurn(), loadWeights(), modelFamily(), modelUsageDelta() (+75 more)
 
-### Community 3 - "Zaman Çizelgesi ve Takvim Notları"
-Cohesion: 0.05
-Nodes (68): MonthGrid(), NoteChip(), chipBtn(), NoteEditor(), axisTicks(), dateToX(), dayIndex(), dayLabel() (+60 more)
+### Community 1 - "Session Maliyet Raporları (Aşama 1-10)"
+Cohesion: 0.02
+Nodes (132): Agent pkill killed bench backend, Asama 1 baseline (3 scenarios), Side finding: 2nd turn writes ~11.3K cache, CLI contract: usage per turn, modelUsage cumulative, ASAMA 1 Report: Quota measurement, Limits: third-party weights, Haiku unmeasured, ASAMA 2a Report: Spawn profiles, Rationale: split 2a/2b; move classes with Loop v2 (+124 more)
 
-### Community 4 - "Defter Ekranı ve Haftalık Düzen"
+### Community 2 - "Zengin Metin → Markdown Dönüşümü"
 Cohesion: 0.04
-Nodes (66): Per-phase verification: lint, build, isolated DB smoke, CalendarPage(), CalendarScreen(), FavoriteCard(), headingOf(), pageKeyOf(), previewOf(), DayCell() (+58 more)
+Nodes (81): pasteMsgView(), saveImageItem(), CategoryManager(), looksMojibake(), cellAlign(), cleanup(), clipboardToMarkdown(), closestTag() (+73 more)
 
-### Community 5 - "Not Blokları ve Pano Kartları"
+### Community 3 - "Zaman Çizelgesi ve Takvim Modeli"
+Cohesion: 0.05
+Nodes (74): cardShell(), NoteCard(), NoteCardNarrow(), MonthGrid(), NoteChip(), chipBtn(), NoteEditor(), parseTimeline() (+66 more)
+
+### Community 4 - "Medya Tile'ları ve Kütüphane Formu"
+Cohesion: 0.03
+Nodes (31): parseDefterTile(), openHeldNotebook(), createLibraryBook(), editLibraryBook(), libraryMeta(), openLibraryForm(), settleLibraryForm(), LibraryFormOverlay() (+23 more)
+
+### Community 5 - "Defter Blokları, İşaretler, Pano"
 Cohesion: 0.05
 Nodes (47): deleteAttachmentFile(), duplicateAttachmentFile(), attachmentNames(), blocksText(), clearClipboard(), deleteBlockFiles(), deleteContentFiles(), putOnClipboard() (+39 more)
 
-### Community 6 - "Canvas ve Ok Katmanı"
+### Community 6 - "Canvas Kartları ve Markdown Çizimi"
 Cohesion: 0.04
-Nodes (42): ArrowLayer(), CanvasMesh(), a4MaxH(), buildInstaItem(), buildPasteItems(), copyImageToClipboard(), disposePoolAudio(), fetchImageBlob() (+34 more)
+Nodes (39): ArrowLayer(), CanvasMesh(), a4MaxH(), buildInstaItem(), buildPasteItems(), copyImageToClipboard(), disposePoolAudio(), fetchImageBlob() (+31 more)
 
-### Community 7 - "Kota Ölçümü (Aşama 1)"
+### Community 7 - "Kütüphane İstemci API'si"
+Cohesion: 0.08
+Nodes (50): call(), clearHabits(), createBoardNote(), createCategory(), createHabit(), createNote(), createNotebook(), deleteBoardNote() (+42 more)
+
+### Community 8 - "Markdown Görünümü ve Kopyalama"
+Cohesion: 0.06
+Nodes (38): LiveDocText(), pointAt(), RawDocText(), signature(), UnitInput(), wrapperStyle(), writeSelection(), bounds() (+30 more)
+
+### Community 9 - "Defter Ekranı ve GIF Kareleri"
 Cohesion: 0.05
-Nodes (62): Asama 1 baseline (3 scenarios), CLI contract: usage per turn, modelUsage cumulative, ASAMA 1 Report: Quota measurement, Limits: third-party weights, Haiku unmeasured, Cold-turn detector fix (iterations = last request), Quota weights: haiku vs haiku5 split, multiagent TTL deferred, roomsession-crud -42%/-47% quota (+54 more)
+Nodes (35): setRawMarkdown(), frameDelayMs(), getGifFrames(), planGif(), pump(), status(), dateRef(), hasNumberedPages() (+27 more)
 
-### Community 8 - "Kitaplık İstemci API'si"
-Cohesion: 0.07
-Nodes (58): call(), clearHabits(), createBoardNote(), createCategory(), createHabit(), createNote(), createNotebook(), deleteBoardNote() (+50 more)
-
-### Community 9 - "Bench, Ajan Koruma ve Model Kararları"
-Cohesion: 0.06
-Nodes (53): Agent pkill killed bench backend, --json-schema rejected (more output/turns), Limit: tasks too easy to separate models, Decision: default stays Opus (user), Sonnet -60%/-48% quota, same quality, ASAMA 6 Report: Opus 5.5 vs Sonnet 5.5, checkBashCommand(), api() (+45 more)
-
-### Community 10 - "Spawn Profilleri ve Diyeti (Aşama 2-3)"
-Cohesion: 0.06
-Nodes (43): Side finding: 2nd turn writes ~11.3K cache, ASAMA 2a Report: Spawn profiles, Rationale: split 2a/2b; move classes with Loop v2, Item 0: skill list is main per-process cache write source, Effort via --effort flag (not CLAUDE_EFFORT env), --fallback-model added, Isolation rules per profile (--setting-sources, --disable-slash-commands), ASAMA 3 Report: Spawn diet (+35 more)
-
-### Community 11 - "Görsel Ekler ve Pano"
-Cohesion: 0.07
-Nodes (25): chooseFile(), clipboardHasImage(), cropAttachmentImage(), fileAttachment(), imageAttachment(), imageSize(), pasteImageFromClipboard(), pickFile() (+17 more)
-
-### Community 12 - "Defter Teması ve Alt Çubuk"
-Cohesion: 0.07
-Nodes (26): Seyir Defteri mobile app (Expo/RN source), BottomBar(), Column(), initialValue(), pad(), TimeMenu(), DocumentBar(), boxTilt() (+18 more)
-
-### Community 13 - "Markdown Görünümü ve Metin Birimleri"
-Cohesion: 0.07
-Nodes (26): LiveDocText(), pointAt(), RawDocText(), signature(), UnitInput(), wrapperStyle(), writeSelection(), Raw Markdown Mode (documentSettings) (+18 more)
-
-### Community 14 - "Not Görselleri ve Yerleşim"
+### Community 10 - "Defter Düzeni ve ISO Haftalar"
 Cohesion: 0.08
-Nodes (21): /api/library/attachments, imageName(), frameSize(), imageFrame(), imageLeft(), imageRect(), layoutBlockImages(), ImageViewer() (+13 more)
+Nodes (38): CalendarPage(), CalendarScreen(), FavoriteCard(), headingOf(), pageKeyOf(), previewOf(), DayCell(), HabitPage() (+30 more)
 
-### Community 15 - "Kitaplık Rafı ve Kapaklar"
-Cohesion: 0.08
-Nodes (20): bayLeft(), Bookshelf(), contentHeight(), measure(), previewSlot(), rowTop(), ShelfBook(), slotLeft() (+12 more)
-
-### Community 16 - "Medya Overlay Tile'ları"
+### Community 11 - "Kütüphane/Defter Planları"
 Cohesion: 0.06
-Nodes (6): parseDefterTile(), DefterTileMesh(), relTime(), SessionMesh(), TextureErrorBoundary, YoutubeMesh()
+Nodes (40): Date-based ref (YYYYMMDD) for agenda, all-books: Home = Seyir Defteri Library, Drawing Mode (pen/eraser/select), Pano corkboard tab (/pano), Responsive shelf bays (2D grid), RN to Web Component Mapping, Routes: / library, /worlds, /notebook?id=, Rationale: Shelf* table prefix avoids collision with Category/Notebook (+32 more)
 
-### Community 17 - "Kapılar ve Oyuncu Çarpışması"
+### Community 12 - "Ekler ve Pano Yapıştırma"
+Cohesion: 0.06
+Nodes (26): chooseFile(), clipboardHasImage(), cropAttachmentImage(), fileAttachment(), imageAttachment(), imageSize(), pasteImageFromClipboard(), pickFile() (+18 more)
+
+### Community 13 - "Blok Ayrıştırma ve Görsel Düzeni"
+Cohesion: 0.07
+Nodes (27): /api/library/attachments, attachmentUrl(), openAttachment(), blockRanges(), blocksFromMarkdown(), counted(), finish(), isHeadingBlock() (+19 more)
+
+### Community 14 - "Kitaplık Rafı ve Kapaklar"
+Cohesion: 0.06
+Nodes (23): BookCover(), bayLeft(), Bookshelf(), contentHeight(), measure(), previewSlot(), rowTop(), ShelfBook() (+15 more)
+
+### Community 15 - "Tema ve El Yazısı Arayüzü"
+Cohesion: 0.07
+Nodes (25): Seyir Defteri mobile app (Expo/RN source), BottomBar(), Column(), initialValue(), pad(), TimeMenu(), DocumentBar(), boxTilt() (+17 more)
+
+### Community 16 - "Bench ve VS Code Parite Betikleri"
+Cohesion: 0.22
+Nodes (21): api(), checkChat3(), checkTodoApi(), checkTodoApiPlus(), cleanBenchProjectDir(), driveSSE(), ensureBenchRoom(), freePort() (+13 more)
+
+### Community 17 - "Oyuncu Hareketi ve Kapılar"
 Cohesion: 0.13
 Nodes (12): DoorPlane(), doorWorldPos(), applyRingCollision(), canPassThrough(), canPassThroughRing(), decodeWallId(), encodeWallId(), getDoorInstanceIds() (+4 more)
 
-### Community 18 - "Çizim Modu ve Kontur"
+### Community 18 - "Çizim Vuruşları"
 Cohesion: 0.12
 Nodes (9): drawColorOf(), drawWidthOf(), segmentDistance2(), strokeHit(), strokesBounds(), DrawingActions(), DrawingBar(), DrawingSurface() (+1 more)
 
-### Community 19 - "README ve Genel Plan"
-Cohesion: 0.12
-Nodes (18): K1: drei PointerLockControls locks on every document click, Bilinçli Erteleme Gerekçesi: keyfi dosya/URL okuma yerel uygulamanın amaçlanan özelliği, /api/fetch-url SSRF Açığı, /api/slide-from-path Keyfi Dosya Okuma Açığı, 3D Interactive Media Gallery (Focus Room), Aspect Ratio Locking, Canvas Media Type (infinite 2D canvas), First-Person Navigation (WASD + PointerLock) (+10 more)
+### Community 19 - "Kenar Durumları ve Güvenlik Kararları"
+Cohesion: 0.11
+Nodes (20): Edge cases K1-K19, K1: drei PointerLockControls locks on every document click, K5: Esc closes innermost layer first, Bilinçli Erteleme Gerekçesi: keyfi dosya/URL okuma yerel uygulamanın amaçlanan özelliği, /api/fetch-url SSRF Açığı, /api/slide-from-path Keyfi Dosya Okuma Açığı, 3D Interactive Media Gallery (Focus Room), Aspect Ratio Locking (+12 more)
 
-### Community 20 - "Düzenleme Modalı ve Sesli Not"
+### Community 20 - "Tile Oluşturma Modalı ve Yapışkan Not"
 Cohesion: 0.17
 Nodes (11): EditModal(), fitStickyText(), getMeasurer(), largestFit(), measurable(), normalizeStickyColor(), normalizeStickyText(), parseStickyContent() (+3 more)
 
-### Community 21 - "Markdown Kopyalama"
-Cohesion: 0.26
-Nodes (13): bounds(), copyMarkdownAcross(), copyMarkdownSelection(), escapeAttr(), inlineContainers(), marks(), pointToSource(), rangeToSource() (+5 more)
+### Community 21 - "Efor Seviyeleri ve Seçici"
+Cohesion: 0.23
+Nodes (12): canonicalModel(), isEffortLevel(), modelEffortInfo(), normalizeEffortSetting(), resolveAutoEffort(), runsAs(), autoDescription(), EffortPicker() (+4 more)
 
-### Community 22 - "Markdown Düzenleme (Enter/Kod)"
+### Community 22 - "Markdown Düzenleme Kısayolları"
 Cohesion: 0.29
 Nodes (7): insideFence(), lineEnd(), linePrefixFor(), lineStart(), markdownEnter(), toggleLines(), toggleTask()
 
@@ -178,19 +184,19 @@ Nodes (7): insideFence(), lineEnd(), linePrefixFor(), lineStart(), markdownEnter
 Cohesion: 0.22
 Nodes (3): ContextCard(), hashIndex(), WorldSelect()
 
-### Community 24 - "Oda Doku Çıkarma (Python)"
+### Community 24 - "Oda Dokusu Çıkarma"
 Cohesion: 0.22
 Nodes (6): flatten(), normal_from(), Aydınlatmayı böl, tonu koru; ortalama parlaklık = target. Işık, görüntü cells=(s, Doygunluğu azalt, ortalama rengi hedefe taşı (dokudaki değişim korunur), Parlaklığı yükseklik sayıp Sobel ile OpenGL normal haritası (y yukarı), tint_to()
 
-### Community 25 - "Google Hesap Yardımcıları"
+### Community 25 - "Google Hesabı Bağlantısı"
 Cohesion: 0.43
 Nodes (7): askGoogleEmail(), ensureGoogleEmail(), getGoogleEmail(), isEmail(), isGoogleHost(), setGoogleEmail(), withAuthUser()
 
-### Community 26 - "Uygulama Kökü ve Hata Sınırı"
+### Community 26 - "Uygulama Kökü"
 Cohesion: 0.29
 Nodes (1): SceneErrorBoundary
 
-### Community 27 - "Oda Navigasyon HUD"
+### Community 27 - "Oda Gezinme HUD'u"
 Cohesion: 0.33
 Nodes (3): RoomNavHUD(), getAncestors(), getRootRoom()
 
@@ -198,80 +204,116 @@ Nodes (3): RoomNavHUD(), getAncestors(), getRootRoom()
 Cohesion: 0.4
 Nodes (2): BoardGrid(), measure()
 
-### Community 29 - "Vurgulama Katmanı"
+### Community 29 - "Vurgu Kalemi Katmanı"
 Cohesion: 0.4
 Nodes (2): rangeRects(), textPoint()
 
-### Community 31 - "Blok Seçim Çubuğu"
-Cohesion: 0.33
-Nodes (2): blockClipboard, BlockSelection()
-
-### Community 32 - "Kota Satırı Arayüzü (Aşama 8)"
+### Community 30 - "Kota Satırı Arayüzü"
 Cohesion: 0.33
 Nodes (2): fmtQuota(), QuotaLine()
 
-### Community 33 - "Uygulama Görselleri ve Logolar"
+### Community 32 - "Blok Seçimi Çubuğu"
+Cohesion: 0.33
+Nodes (2): blockClipboard, BlockSelection()
+
+### Community 33 - "Proje Görselleri"
 Cohesion: 0.53
 Nodes (6): Focus Room Application, Hero Image - Isometric Room Layers, React JavaScript Library, React Logo SVG, Vite Logo SVG, Vite Build Tool
 
-### Community 34 - "GIF Kare Worker'ı"
+### Community 34 - "GIF Kare İşçisi"
 Cohesion: 0.5
 Nodes (2): decodeRole(), downscale()
 
-### Community 42 - "Oda Ayarları Modalı"
+### Community 43 - "Oda Oluşturma Modalı"
 Cohesion: 0.67
 Nodes (2): parseWallId(), RoomModal()
 
-### Community 48 - "highlightPaths (3)"
+### Community 49 - "Vurgu Yolları"
 Cohesion: 1.0
 Nodes (2): seeded(), strokePaths()
 
-### Community 52 - "geometry (3)"
+### Community 53 - "Blok Geometrisi"
 Cohesion: 1.0
 Nodes (2): blockAtPoint(), rowRects()
 
-### Community 73 - "plan (1)"
+### Community 75 - "Plan Notu"
 Cohesion: 1.0
 Nodes (1): Multer Dosya Adı Sanitizasyonu (path traversal düzeltmesi)
 
+### Community 76 - "Kütüphane Kararı A"
+Cohesion: 1.0
+Nodes (1): Rationale: library server code in module, not server.js monolith
+
+### Community 77 - "Kütüphane Kararı B"
+Cohesion: 1.0
+Nodes (1): Raw Markdown Mode (documentSettings)
+
+### Community 78 - "Kütüphane Kararı C"
+Cohesion: 1.0
+Nodes (1): markdownEdit (toggleInline/toggleLines)
+
+### Community 79 - "Defter Kararı A"
+Cohesion: 1.0
+Nodes (1): Rationale: embed library screen, do not copy
+
+### Community 80 - "Defter Kararı B"
+Cohesion: 1.0
+Nodes (1): heldNotebook state
+
+### Community 81 - "Defter Kararı C"
+Cohesion: 1.0
+Nodes (1): Decision: B with no held notebook shows warning only
+
 ## Knowledge Gaps
-- **58 isolated node(s):** `Aydınlatmayı böl, tonu koru; ortalama parlaklık = target. Işık, görüntü cells=(s`, `Doygunluğu azalt, ortalama rengi hedefe taşı (dokudaki değişim korunur)`, `Parlaklığı yükseklik sayıp Sobel ile OpenGL normal haritası (y yukarı)`, `/api/slide-from-path Keyfi Dosya Okuma Açığı`, `Multer Dosya Adı Sanitizasyonu (path traversal düzeltmesi)` (+53 more)
+- **68 isolated node(s):** `Aydınlatmayı böl, tonu koru; ortalama parlaklık = target. Işık, görüntü cells=(s`, `Doygunluğu azalt, ortalama rengi hedefe taşı (dokudaki değişim korunur)`, `Parlaklığı yükseklik sayıp Sobel ile OpenGL normal haritası (y yukarı)`, `/api/slide-from-path Keyfi Dosya Okuma Açığı`, `Multer Dosya Adı Sanitizasyonu (path traversal düzeltmesi)` (+63 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **Thin community `Uygulama Kökü ve Hata Sınırı`** (7 nodes): `App()`, `SceneErrorBoundary`, `.componentDidCatch()`, `.constructor()`, `.getDerivedStateFromError()`, `.render()`, `App.jsx`
+- **Thin community `Uygulama Kökü`** (7 nodes): `App()`, `SceneErrorBoundary`, `.componentDidCatch()`, `.constructor()`, `.getDerivedStateFromError()`, `.render()`, `App.jsx`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
 - **Thin community `Pano Izgarası`** (6 nodes): `BoardGrid()`, `clamp()`, `measure()`, `slotLeft()`, `slotTop()`, `BoardGrid.jsx`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Vurgulama Katmanı`** (6 nodes): `byLine()`, `HighlightLayer()`, `HighlightStroke()`, `rangeRects()`, `textPoint()`, `HighlightStroke.jsx`
+- **Thin community `Vurgu Kalemi Katmanı`** (6 nodes): `byLine()`, `HighlightLayer()`, `HighlightStroke()`, `rangeRects()`, `textPoint()`, `HighlightStroke.jsx`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Blok Seçim Çubuğu`** (6 nodes): `blockClipboard`, `BarRule()`, `BlockSelection()`, `PasteButton()`, `SelectionBar()`, `BlockSelection.jsx`
+- **Thin community `Kota Satırı Arayüzü`** (6 nodes): `contextWindowOf()`, `fmtQuota()`, `fmtTokens()`, `QuotaLine()`, `QuotaLine.jsx`, `quotaFormat.js`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Kota Satırı Arayüzü (Aşama 8)`** (6 nodes): `contextWindowOf()`, `fmtQuota()`, `fmtTokens()`, `QuotaLine()`, `QuotaLine.jsx`, `quotaFormat.js`
+- **Thin community `Blok Seçimi Çubuğu`** (6 nodes): `blockClipboard`, `BarRule()`, `BlockSelection()`, `PasteButton()`, `SelectionBar()`, `BlockSelection.jsx`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `GIF Kare Worker'ı`** (5 nodes): `decodeRole()`, `downscale()`, `encodeRole()`, `frameName()`, `gifFramesWorker.js`
+- **Thin community `GIF Kare İşçisi`** (5 nodes): `decodeRole()`, `downscale()`, `encodeRole()`, `frameName()`, `gifFramesWorker.js`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Oda Ayarları Modalı`** (4 nodes): `configForLayer()`, `parseWallId()`, `RoomModal()`, `RoomModal.jsx`
+- **Thin community `Oda Oluşturma Modalı`** (4 nodes): `configForLayer()`, `parseWallId()`, `RoomModal()`, `RoomModal.jsx`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `highlightPaths (3)`** (3 nodes): `seeded()`, `strokePaths()`, `highlightPaths.js`
+- **Thin community `Vurgu Yolları`** (3 nodes): `seeded()`, `strokePaths()`, `highlightPaths.js`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `geometry (3)`** (3 nodes): `blockAtPoint()`, `rowRects()`, `geometry.js`
+- **Thin community `Blok Geometrisi`** (3 nodes): `blockAtPoint()`, `rowRects()`, `geometry.js`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `plan (1)`** (1 nodes): `Multer Dosya Adı Sanitizasyonu (path traversal düzeltmesi)`
+- **Thin community `Plan Notu`** (1 nodes): `Multer Dosya Adı Sanitizasyonu (path traversal düzeltmesi)`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Kütüphane Kararı A`** (1 nodes): `Rationale: library server code in module, not server.js monolith`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Kütüphane Kararı B`** (1 nodes): `Raw Markdown Mode (documentSettings)`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Kütüphane Kararı C`** (1 nodes): `markdownEdit (toggleInline/toggleLines)`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Defter Kararı A`** (1 nodes): `Rationale: embed library screen, do not copy`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Defter Kararı B`** (1 nodes): `heldNotebook state`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Defter Kararı C`** (1 nodes): `Decision: B with no held notebook shows warning only`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `join()` connect `Backend Sunucu ve Session Çekirdeği` to `HTML/Zengin Metin → Markdown`, `Kitaplık ve Defter Planı`, `Zaman Çizelgesi ve Takvim Notları`, `Defter Ekranı ve Haftalık Düzen`, `Not Blokları ve Pano Kartları`, `Canvas ve Ok Katmanı`, `Bench, Ajan Koruma ve Model Kararları`, `Görsel Ekler ve Pano`, `Defter Teması ve Alt Çubuk`, `Markdown Görünümü ve Metin Birimleri`, `Not Görselleri ve Yerleşim`, `Markdown Kopyalama`, `Markdown Düzenleme (Enter/Kod)`?**
-  _High betweenness centrality (0.215) - this node is a cross-community bridge._
-- **Why does `replace()` connect `HTML/Zengin Metin → Markdown` to `Backend Sunucu ve Session Çekirdeği`, `Kota Satırı Arayüzü (Aşama 8)`, `Kitaplık ve Defter Planı`, `Defter Ekranı ve Haftalık Düzen`, `Not Blokları ve Pano Kartları`, `Canvas ve Ok Katmanı`, `Bench, Ajan Koruma ve Model Kararları`, `Görsel Ekler ve Pano`, `Markdown Görünümü ve Metin Birimleri`, `Medya Overlay Tile'ları`, `Çizim Modu ve Kontur`, `Düzenleme Modalı ve Sesli Not`, `Markdown Kopyalama`?**
-  _High betweenness centrality (0.146) - this node is a cross-community bridge._
-- **Why does `test()` connect `HTML/Zengin Metin → Markdown` to `Backend Sunucu ve Session Çekirdeği`, `Kitaplık ve Defter Planı`, `Zaman Çizelgesi ve Takvim Notları`, `Defter Ekranı ve Haftalık Düzen`, `Canvas ve Ok Katmanı`, `Kota Ölçümü (Aşama 1)`, `Bench, Ajan Koruma ve Model Kararları`, `Spawn Profilleri ve Diyeti (Aşama 2-3)`, `Görsel Ekler ve Pano`, `Markdown Görünümü ve Metin Birimleri`, `Düzenleme Modalı ve Sesli Not`, `Markdown Kopyalama`, `Markdown Düzenleme (Enter/Kod)`, `Google Hesap Yardımcıları`?**
-  _High betweenness centrality (0.122) - this node is a cross-community bridge._
-- **Are the 62 inferred relationships involving `join()` (e.g. with `unlinkUploads()` and `copyUpload()`) actually correct?**
-  _`join()` has 62 INFERRED edges - model-reasoned connections that need verification._
-- **Are the 49 inferred relationships involving `test()` (e.g. with `checkBashCommand()` and `stickyContent()`) actually correct?**
-  _`test()` has 49 INFERRED edges - model-reasoned connections that need verification._
-- **Are the 46 inferred relationships involving `replace()` (e.g. with `diskName()` and `stickyContent()`) actually correct?**
-  _`replace()` has 46 INFERRED edges - model-reasoned connections that need verification._
+- **Why does `join()` connect `Sunucu Çekirdeği ve Kota Defteri` to `Zengin Metin → Markdown Dönüşümü`, `Zaman Çizelgesi ve Takvim Modeli`, `Medya Tile'ları ve Kütüphane Formu`, `Defter Blokları, İşaretler, Pano`, `Canvas Kartları ve Markdown Çizimi`, `Markdown Görünümü ve Kopyalama`, `Defter Ekranı ve GIF Kareleri`, `Defter Düzeni ve ISO Haftalar`, `Kütüphane/Defter Planları`, `Ekler ve Pano Yapıştırma`, `Blok Ayrıştırma ve Görsel Düzeni`, `Tema ve El Yazısı Arayüzü`, `Bench ve VS Code Parite Betikleri`, `Efor Seviyeleri ve Seçici`, `Markdown Düzenleme Kısayolları`?**
+  _High betweenness centrality (0.216) - this node is a cross-community bridge._
+- **Why does `test()` connect `Zengin Metin → Markdown Dönüşümü` to `Sunucu Çekirdeği ve Kota Defteri`, `Session Maliyet Raporları (Aşama 1-10)`, `Zaman Çizelgesi ve Takvim Modeli`, `Canvas Kartları ve Markdown Çizimi`, `Markdown Görünümü ve Kopyalama`, `Defter Düzeni ve ISO Haftalar`, `Kütüphane/Defter Planları`, `Ekler ve Pano Yapıştırma`, `Blok Ayrıştırma ve Görsel Düzeni`, `Bench ve VS Code Parite Betikleri`, `Tile Oluşturma Modalı ve Yapışkan Not`, `Efor Seviyeleri ve Seçici`, `Markdown Düzenleme Kısayolları`, `Google Hesabı Bağlantısı`?**
+  _High betweenness centrality (0.139) - this node is a cross-community bridge._
+- **Why does `replace()` connect `Zengin Metin → Markdown Dönüşümü` to `Sunucu Çekirdeği ve Kota Defteri`, `Medya Tile'ları ve Kütüphane Formu`, `Defter Blokları, İşaretler, Pano`, `Canvas Kartları ve Markdown Çizimi`, `Markdown Görünümü ve Kopyalama`, `Defter Ekranı ve GIF Kareleri`, `Kütüphane/Defter Planları`, `Ekler ve Pano Yapıştırma`, `Blok Ayrıştırma ve Görsel Düzeni`, `Bench ve VS Code Parite Betikleri`, `Çizim Vuruşları`, `Tile Oluşturma Modalı ve Yapışkan Not`, `Kota Satırı Arayüzü`?**
+  _High betweenness centrality (0.137) - this node is a cross-community bridge._
+- **Are the 65 inferred relationships involving `join()` (e.g. with `unlinkUploads()` and `copyUpload()`) actually correct?**
+  _`join()` has 65 INFERRED edges - model-reasoned connections that need verification._
+- **Are the 54 inferred relationships involving `test()` (e.g. with `checkBashCommand()` and `stickyContent()`) actually correct?**
+  _`test()` has 54 INFERRED edges - model-reasoned connections that need verification._
+- **Are the 47 inferred relationships involving `replace()` (e.g. with `diskName()` and `stickyContent()`) actually correct?**
+  _`replace()` has 47 INFERRED edges - model-reasoned connections that need verification._
 - **Are the 3 inferred relationships involving `PersistentSession` (e.g. with `Kill → Resume Canlı Testi (PAPATYA-42, ilk-tur cacheWrite 554)` and `turnRecord()`) actually correct?**
   _`PersistentSession` has 3 INFERRED edges - model-reasoned connections that need verification._
