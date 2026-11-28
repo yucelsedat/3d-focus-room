@@ -26,7 +26,7 @@ Ayrıntı ve ham veri `bench/ASAMA*.md`, `data/bench/`.
 | 5 Loop v2 | ◑ ölçüldü | **taze oturum reddedildi** (3 iterasyonda +%22); deterministik oracle **ürüne alınmadı** (verify hatasına doğrulanmış kanıt yok), bench'te duruyor |
 | 6 Model yönlendirme | ◑ ölçüldü | Sonnet 5.5 Opus'a göre −%48/−%60, kalite aynı. **Kullanıcı kararı: varsayılan Opus kalır** |
 | 8 Tile arayüzü | ◑ kısmen | tur/oturum kota satırı, gerçek bağlam penceresi |
-| 10 VS Code paritesi | ◑ ölçüldü | Oda Projesi tile'ı VS Code eşdeğerinden **−%34/−%55** ucuz, kalite aynı (n=3); fark sabit yük (skill/eklenti/MCP ~31K token/istek) + efor high→medium (`bench/ASAMA10.md`) |
+| 10 VS Code paritesi | ◑ ölçüldü | Oda Projesi tile'ı VS Code eşdeğerinden **−%34/−%55** ucuz, kalite aynı (n=3); fark sabit yük (skill listesi ~9K + fazladan MCP ~4K token/istek) + efor high→medium (`bench/ASAMA10.md`) |
 | 10b Efor seçici | ✅ | VS Code ile aynı 5 seviye (low…max) + oto; oto fiilen uygulanacak seviyeyi gösterir (tile varsayılanı / kişisel `modelSettings` / model varsayılanı); desteklenmeyen seviye "xhigh → high" |
 | 7, 9, 2b | ⏳ | sırada |
 

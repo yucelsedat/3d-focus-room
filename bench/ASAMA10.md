@@ -50,13 +50,22 @@ Tablodaki değerler tahmini haftalık sayaç yüzdesi; `quotaPoints`, Opus ağı
 | çıktı (÷460K) | 0.0162 | 0.0130 | 0.0032 | **%35** |
 | cache okuma (÷120M) | 0.0018 | 0.0008 | 0.0010 | %11 |
 
-1. **Sabit yük** (cache yazma + okuma, farkın ~%64'ü): chat3'te V kolunun her isteği ~65K token bağlamla gidiyor, T kolununki ~34K. Aradaki ~31K token kullanıcı ortamının her istekte taşıdığı yük:
-   - skill listesi (56 skill),
-   - eklenti ve MCP talimatları,
-   - global CLAUDE.md,
-   - dinamik sistem istemi bölümleri.
+1. **Sabit yük** (cache yazma + okuma, farkın ~%64'ü): V kolunun her API isteği ~29K token bağlamla başlıyor, T kolununki ~16K. Aradaki ~13K token kullanıcı ortamının her istekte taşıdığı yük. Ayrıştırma ölçümü (2026-11-28, tek kelimelik istek, ilk isteğin bağlamı):
 
-   Bu yük ilk turda cache'e yazılıyor; o tur V'de 21-31K, T'de 7-14K. Sonraki her istekte de okunuyor. Tile bunu Aşama 3 diyetiyle (`--disable-slash-commands`, `--exclude-dynamic-system-prompt-sections`) kesiyor.
+   | Yapılandırma | Bağlam | Skill | MCP |
+   |---|---|---|---|
+   | VS Code tam ayar | 28.9K | 56 | 7 sunucu |
+   | VS Code, skill kapalı | 21.4K | 0 | 7 sunucu |
+   | Tile, skill açık | 25.0K | 56 | context7 |
+   | **Tile (şimdiki)** | **15.7K** | 0 | context7 |
+
+   - **skill listesi ≈ 9.3K** (farkın ~%70'i). Skill gövdeleri değil, yalnız ad + açıklama listesi; gövde ancak skill çağrılınca yüklenir.
+   - **fazladan MCP sunucuları ≈ 4K** (github, exa, tavily, blender, claude.ai bağlayıcıları ve talimatları).
+   - Global CLAUDE.md bu farkın parçası **değil**: Oda Projesi tile'ı onu da yüklüyor (yalnız `--disable-slash-commands` kullanır, `--setting-sources` kullanmaz).
+
+   Düzeltme: bu raporun ilk sürümü "istek başına 65K vs 34K, fark 31K" diyordu. O sayılar chat3'te **tur** başınaydı (tur ≈ 2 istek) ve CLAUDE.md'yi yanlışlıkla farka katıyordu.
+
+   Bu yük ilk turda cache'e yazılıyor; o tur V'de 21-31K, T'de 7-14K. Sonraki her istekte de okunuyor. Tile bunu Aşama 3 diyetiyle (`--disable-slash-commands`, yalnız Context7 MCP) kesiyor.
 2. **Efor** (farkın ~%35'i): kullanıcının `effortLevel: high` ayarı VS Code'a uygulanıyor. Tile `medium` kullanıyor. Çıktı +%25 (7.45K vs 5.97K) ve sayaçta en pahalı token türü bu. Bu görevde kalite farkı ölçülmedi, ama `high` daha zor işlerde fark yaratabilir. Bu kalite kararı, kullanıcıya bırakıldı.
 
 Döngü (L) sohbetten (T) pahalı değil. Verify Haiku'da neredeyse bedava ve iş turu biraz daha az çıktı üretti. Bu fark varyans içinde (n=3).
