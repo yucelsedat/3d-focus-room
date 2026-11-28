@@ -134,7 +134,8 @@ function withVerifyModel(args) {
 const AS3_DEFAULTS = {
   'ai-session': { skills: true, effort: null }, roomchat: { skills: true, effort: null },
   bluprint: { skills: true, effort: null },
-  roomsession: { skills: false, effort: 'medium' }, multiagent: { skills: false, effort: 'medium' },
+  // roomsession skills: Aşama 3'te false; kullanıcı kararıyla (ASAMA10) yeniden true.
+  roomsession: { skills: true, effort: 'medium' }, multiagent: { skills: false, effort: 'medium' },
 }
 function expectedPersistent(opts) {
   const { args, env } = legacyPersistent(opts)
@@ -207,9 +208,14 @@ test('persistent: tüm tile × seçenek kombinasyonlarında eski + Aşama 3 ekle
     }
   assert.equal(n, 6 * 4 * 4 * 5 * 5 * 3)
 })
-test('Aşama 3: kod yazan tile\'lar varsayılan skill kapalı + medium; sohbet tile\'ları miras', () => {
+test('Aşama 3/10: roomsession skill açık + medium, multiagent skill kapalı; sohbet tile\'ları miras', () => {
   const rs = S.persistent({ tile: 'roomsession', settings: {} }, ctx).args
-  assert.ok(rs.includes('--disable-slash-commands'))
+  assert.ok(!rs.includes('--disable-slash-commands'))   // ASAMA10 kullanıcı kararı
+  assert.ok(S.persistent({ tile: 'multiagent', settings: {} }, ctx).args.includes('--disable-slash-commands'))
+  assert.ok(S.persistent({ tile: 'roomsession', settings: { skills: false } }, ctx).args.includes('--disable-slash-commands'))
+  assert.equal(S.skillsEnabled('roomsession', {}), true)
+  assert.equal(S.skillsEnabled('roomsession', { skills: false }), false)
+  assert.equal(S.skillsEnabled('multiagent', {}), false)
   assert.deepEqual(rs.slice(rs.indexOf('--effort'), rs.indexOf('--effort') + 2), ['--effort', 'medium'])
   const ai = S.persistent({ tile: 'ai-session', settings: { effort: 'normal' } }, ctx).args
   assert.ok(!ai.includes('--disable-slash-commands') && !ai.includes('--effort'))

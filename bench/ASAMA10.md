@@ -80,3 +80,25 @@ Döngü (L) sohbetten (T) pahalı değil. Verify Haiku'da neredeyse bedava ve i�
 
 - `high` ile `medium` eforun **zor görevde** kalite farkı ölçülmedi. api-plus her iki eforda da geçti; ayırt edici bir görev gerekir.
 - Gerçek eklentinin IDE bölümü ölçülmedi. Bu yalnızca V'yi pahalılaştırır, sonucu değiştirmez.
+
+## Karar: Oda Projesi'nde skill'ler yeniden açık (2026-11-28)
+
+Skill'siz tile backend görevinde kaliteyi düşürmedi. Ama api-plus görevi skill'lerin devreye
+gireceği bir iş değildi (UI/tasarım yok), yani skill'lerin değeri bu ölçümle sınanmadı.
+Kullanıcı kararı: frontend-design, ui-ux-pro-max gibi skill'ler proje kalitesi için gerekli.
+
+- Oda Projesi varsayılanı `skills: true` (Aşama 3'te `false` idi). Tile başlığındaki
+  "✦ skill" anahtarıyla tile başına kapatılabilir. Değişim oturumu `--resume` ile yeniden
+  başlatır, geçmiş korunur.
+- Beklenen maliyet: skill listesi istek başına ~9.3K token → proje turu ~%15-20 pahalı
+  (api-plus'ta ~0.018 → ~0.021). VS Code eşdeğeri 0.027; tile yine ucuz kalıyor (efor
+  `medium` ve yalnız Context7 MCP sayesinde).
+- Bu karardan sonraki roomsession bench sonuçları öncekilerle doğrudan kıyaslanamaz
+  (skill listesi bağlamda).
+
+Aynı çalışmada bulunan hata: ayar değişimiyle (efor, skill, izin modu) yeniden başlatılan
+oturumda **ilk mesaj** "oturum süreci kapandı (kod 143)" ile düşüyordu. Eski sürecin geç gelen
+`close` olayı yeni süreci ölü sayıyor, yeni süreç sahipsiz kalıyordu. Düzeltme: süreç olayları
+yalnız o süreç hâlâ güncelse işlenir (`PersistentSession._spawn`). Canlı test: varsayılan →
+efor low → skill kapalı, üç mesajın üçü de yanıt aldı, sahipsiz süreç kalmadı.
+

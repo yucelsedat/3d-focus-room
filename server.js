@@ -2329,11 +2329,15 @@ app.get('/api/effort/defaults', (req, res) => {
   res.json(readUserEffortSettings())
 })
 
-// Ayar güncellemesinde geçersiz efor → 400 (sessizce 'oto'ya düşmesin; UI hatası görünür olsun).
+// Ayar güncellemesinde geçersiz efor/skill → 400 (sessizce 'oto'ya düşmesin; UI hatası görünür olsun).
 app.patch(/^\/api\/(ai-session|roomchat|roomsession|bluprint)\/[^/]+\/settings$/, (req, res, next) => {
   const e = req.body?.effort
   if (e !== undefined && e !== 'normal' && !isEffortLevel(e)) {
     return res.status(400).json({ error: `Geçersiz efor: ${e} (low, medium, high, xhigh, max ya da normal)` })
+  }
+  // Skill anahtarı (ASAMA10): yalnız true/false.
+  if (req.body?.skills !== undefined && typeof req.body.skills !== 'boolean') {
+    return res.status(400).json({ error: 'skills true ya da false olmalı' })
   }
   next()
 })
@@ -2590,10 +2594,20 @@ class PersistentSession {
     this._logResumeCost = !!this.sessionId
     this.alive = true
     this.stdoutBuf = ''
-    this.proc.stdout.on('data', (c) => this._onStdout(c))
-    this.proc.stderr.on('data', (c) => console.error('[persist stderr]', c.toString().slice(0, 200)))
-    this.proc.on('close', (code) => this._onClose(code))
-    this.proc.on('error', (e) => this._emitError(e.message))
+    // Olaylar yalnız bu süreç hâlâ oturumun güncel süreciyse işlenir. dispose() eski
+    // süreci SIGTERM'ler ama süreç (MCP çocuklarıyla) geç kapanır; bu arada ayar
+    // değişimi sonrası yeni süreç doğup mesajı almış olabilir. Eski sürecin geç gelen
+    // 'close'u yeni süreci ölü sayıyordu: mesaj "oturum süreci kapandı (kod 143)" ile
+    // düşüyor, yeni süreç sahipsiz kalıyordu (efor/skill değişiminden sonraki ilk mesaj).
+    const proc = this.proc
+    const current = () => proc === this.proc
+    proc.stdout.on('data', (c) => { if (current()) this._onStdout(c) })
+    proc.stderr.on('data', (c) => console.error('[persist stderr]', c.toString().slice(0, 200)))
+    proc.on('close', (code) => {
+      if (!current()) { console.error(`[persist] eski süreç kapandı key=${this.key} pid=${proc.pid} code=${code} (yok sayıldı)`); return }
+      this._onClose(code)
+    })
+    proc.on('error', (e) => { if (current()) this._emitError(e.message) })
   }
 
   _onStdout(chunk) {
@@ -3316,14 +3330,16 @@ app.get('/api/ai-session/:mediaId/history', async (req, res) => {
     if (!media || media.type !== 'session') {
       return res.status(404).json({ error: 'Session bulunamadı' })
     }
-    const { sessionId, model, effort, permissionMode } = parseSessionContent(media.content)
-    if (!sessionId) return res.json({ sessionId: null, messages: [], model, effort, permissionMode })
+    const parsed = parseSessionContent(media.content)
+    const { sessionId, model, effort, permissionMode } = parsed
+    const skills = Spawn.skillsEnabled('ai-session', parsed)
+    if (!sessionId) return res.json({ sessionId: null, messages: [], model, effort, permissionMode, skills })
 
     const jsonlPath = path.join(PROJECT_DIR, `${sessionId}.jsonl`)
-    if (!fs.existsSync(jsonlPath)) return res.json({ sessionId, messages: [], model, effort, permissionMode })
+    if (!fs.existsSync(jsonlPath)) return res.json({ sessionId, messages: [], model, effort, permissionMode, skills })
 
     const content = fs.readFileSync(jsonlPath, 'utf8')
-    res.json({ sessionId, messages: parseLiveMessages(content), model, effort, permissionMode })
+    res.json({ sessionId, messages: parseLiveMessages(content), model, effort, permissionMode, skills })
   } catch (err) {
     res.status(500).json({ error: err.message })
   }
@@ -3850,14 +3866,16 @@ app.get('/api/roomsession/:mediaId/history', async (req, res) => {
     if (!media || media.type !== 'roomsession') {
       return res.status(404).json({ error: 'Oda projesi bulunamadı' })
     }
-    const { sessionId, model, effort, permissionMode, loop } = parseSessionContent(media.content)
-    if (!sessionId) return res.json({ sessionId: null, messages: [], model, effort, permissionMode, loop: loop || null })
+    const parsed = parseSessionContent(media.content)
+    const { sessionId, model, effort, permissionMode, loop } = parsed
+    const skills = Spawn.skillsEnabled('roomsession', parsed)
+    if (!sessionId) return res.json({ sessionId: null, messages: [], model, effort, permissionMode, loop: loop || null, skills })
 
     const jsonlPath = path.join(roomProjectJsonlDir(media.roomId), `${sessionId}.jsonl`)
-    if (!fs.existsSync(jsonlPath)) return res.json({ sessionId, messages: [], model, effort, permissionMode, loop: loop || null })
+    if (!fs.existsSync(jsonlPath)) return res.json({ sessionId, messages: [], model, effort, permissionMode, loop: loop || null, skills })
 
     const content = fs.readFileSync(jsonlPath, 'utf8')
-    res.json({ sessionId, messages: parseLiveMessages(content), model, effort, permissionMode, loop: loop || null })
+    res.json({ sessionId, messages: parseLiveMessages(content), model, effort, permissionMode, loop: loop || null, skills })
   } catch (err) {
     res.status(500).json({ error: err.message })
   }

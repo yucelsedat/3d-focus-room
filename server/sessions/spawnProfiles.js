@@ -76,7 +76,10 @@ export const PERSISTENT_DEFAULTS = {
   'ai-session': { skills: true,  effort: TILE_EFFORT_DEFAULTS['ai-session'] },
   roomchat:     { skills: true,  effort: TILE_EFFORT_DEFAULTS.roomchat },
   bluprint:     { skills: true,  effort: TILE_EFFORT_DEFAULTS.bluprint },
-  roomsession:  { skills: false, effort: TILE_EFFORT_DEFAULTS.roomsession, ttl: 'default' },
+  // skills: true — kullanıcı kararı (2026-11-28, bench/ASAMA10.md): skill listesi istek başına
+  // ~9K token (proje turu ~+%15-20) ama frontend-design/ui-ux-pro-max gibi skill'ler proje
+  // kalitesi için gerekli; tile yine VS Code'dan ucuz kalır. Tile başlığındaki anahtarla kapatılır.
+  roomsession:  { skills: true,  effort: TILE_EFFORT_DEFAULTS.roomsession, ttl: 'default' },
   multiagent:   { skills: false, effort: TILE_EFFORT_DEFAULTS.multiagent, ttl: '5m' },
 }
 
@@ -234,4 +237,10 @@ export function persistent({ tile, settings = {}, sys, maxTurns, tools, maxBudge
   } else env.ENABLE_PROMPT_CACHING_1H = '1'
 
   return { args: a, env }
+}
+
+// Tile'ın fiilen kullanacağı skill ayarı (arayüz anahtarı bunu gösterir).
+export function skillsEnabled(tile, settings = {}) {
+  if (typeof settings.skills === 'boolean') return settings.skills
+  return (PERSISTENT_DEFAULTS[tile] || { skills: true }).skills
 }
