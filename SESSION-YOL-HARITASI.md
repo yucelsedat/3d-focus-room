@@ -28,6 +28,7 @@ Ayrıntı ve ham veri `bench/ASAMA*.md`, `data/bench/`.
 | 8 Tile arayüzü | ◑ kısmen | tur/oturum kota satırı, gerçek bağlam penceresi |
 | 10 VS Code paritesi | ◑ ölçüldü | Oda Projesi tile'ı VS Code eşdeğerinden **−%34/−%55** ucuz, kalite aynı (n=3); fark sabit yük (skill listesi ~9K + fazladan MCP ~4K token/istek) + efor high→medium (`bench/ASAMA10.md`) |
 | 10b Efor seçici | ✅ | VS Code ile aynı 5 seviye (low…max) + oto; oto fiilen uygulanacak seviyeyi gösterir (tile varsayılanı / kişisel `modelSettings` / model varsayılanı); desteklenmeyen seviye "xhigh → high" |
+| 10c Skill anahtarı | ✅ | Oda Projesi'nde skill'ler varsayılan **açık** (kullanıcı kararı, ~+%15-20/tur); tile başlığında anahtar. Ayar değişimi sonrası ilk mesajın düşmesi hatası düzeltildi |
 | 7, 9, 2b | ⏳ | sırada |
 
 ## 0. Kısa özet

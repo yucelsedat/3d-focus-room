@@ -8,6 +8,7 @@ import { MarkdownTile } from './MarkdownTile'
 import { LibraryNotebookTile } from './LibraryNotebookTile'
 import { parseDefterTile } from './notebook/defterTile'
 import EffortPicker from './EffortPicker'
+import SkillsToggle from './SkillsToggle'
 import QuotaLine from './QuotaLine'
 import { contextWindowOf, fmtTokens } from '../utils/quotaFormat'
 import { useTexture, useVideoTexture, Html } from '@react-three/drei'
@@ -650,6 +651,7 @@ function SessionMesh({ id, width, height, apiBase = '/api/ai-session', icon = '�
   const [error, setError]             = useState(null)
   const [model, setModel]             = useState('claude-fable-5')
   const [effort, setEffort]           = useState('normal')
+  const [skillsOn, setSkillsOn]       = useState(null)   // null = sunucu yanıtı bekleniyor
   const [permMode, setPermMode]       = useState('bypassPermissions')
   const [contextTokens, setContextTokens] = useState(null)
   const [sessionQuota, setSessionQuota] = useState(0)      // Aşama 8: bu oturumun tahmini kota toplamı
@@ -785,6 +787,7 @@ function SessionMesh({ id, width, height, apiBase = '/api/ai-session', icon = '�
         setConnected(true)
         if (data.model)  setModel(data.model)
         if (data.effort) setEffort(data.effort)
+        if (typeof data.skills === 'boolean') setSkillsOn(data.skills)
         if (data.permissionMode) setPermMode(data.permissionMode)
         if (data.loop) setLoopSpec(data.loop)
         setMessages((data.messages || []).map(m => ({
@@ -1122,6 +1125,10 @@ function SessionMesh({ id, width, height, apiBase = '/api/ai-session', icon = '�
 
             {/* Efor seçici — VS Code ile aynı 5 seviye + oto (Aşama 10b) */}
             <EffortPicker value={effort} onChange={v => { setEffort(v); saveSetting('effort', v) }} tileType={apiBase.split('/').pop()} model={model} accent="#60a5fa" />
+            {/* Skill anahtarı (ASAMA10) — sunucu değeri gelince görünür */}
+            {skillsOn !== null && (
+              <SkillsToggle value={skillsOn} onChange={v => { setSkillsOn(v); saveSetting('skills', v) }} accent="#60a5fa" />
+            )}
 
             {/* Permission mode selector */}
             <select
