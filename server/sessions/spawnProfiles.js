@@ -11,6 +11,8 @@
 // Saf modül: yan etkili iki bağımlılık (mcpArgs: ~/.claude.json'dan tmp MCP
 // config yazar; permissionArgs: permission-hook yolunu kurar) `ctx` ile verilir.
 
+import { TILE_EFFORT_DEFAULTS, isEffortLevel } from '../../src/utils/effort.js'
+
 // Standalone claude CLI bazı UI model adlarını (ör. claude-fable-5) tanımıyor.
 // --model'e geçmeden önce desteklenen bir ada normalize et. Fable 5 ≈ Opus.
 export function cliModel(model) {
@@ -69,12 +71,13 @@ const persistentFallback = (cliModelName) => (cliModelName === 'opus' ? 'sonnet'
 //   kotayı −%66 düşürdü, boşluk sonrası turlar ~10× ucuz. 'default' = env yok → Claude
 //   Code abonelikte ana konuşmaya 1h verir, krediye düşünce kendisi 5m'ye iner.
 //   multiagent '5m' — henüz ölçülmedi (Faz 2 kararı korunuyor).
+// Efor varsayılanları tek kaynaktan (src/utils/effort.js — arayüz "oto"yu aynı tablodan gösterir).
 export const PERSISTENT_DEFAULTS = {
-  'ai-session': { skills: true,  effort: null },
-  roomchat:     { skills: true,  effort: null },
-  bluprint:     { skills: true,  effort: null },
-  roomsession:  { skills: false, effort: 'medium', ttl: 'default' },
-  multiagent:   { skills: false, effort: 'medium', ttl: '5m' },
+  'ai-session': { skills: true,  effort: TILE_EFFORT_DEFAULTS['ai-session'] },
+  roomchat:     { skills: true,  effort: TILE_EFFORT_DEFAULTS.roomchat },
+  bluprint:     { skills: true,  effort: TILE_EFFORT_DEFAULTS.bluprint },
+  roomsession:  { skills: false, effort: TILE_EFFORT_DEFAULTS.roomsession, ttl: 'default' },
+  multiagent:   { skills: false, effort: TILE_EFFORT_DEFAULTS.multiagent, ttl: '5m' },
 }
 
 // ─── Tek-atış profiller ───────────────────────────────────────────────────────
@@ -200,7 +203,8 @@ export function oneShot(name, opts, ctx) {
 export function persistent({ tile, settings = {}, sys, maxTurns, tools, maxBudgetUsd, sessionId, loopTtl }, ctx) {
   const def = PERSISTENT_DEFAULTS[tile] || { skills: true, effort: null }
   const skills = typeof settings.skills === 'boolean' ? settings.skills : def.skills
-  const effort = settings.effort && settings.effort !== 'normal' ? settings.effort : def.effort
+  // Aşama 10b: 5 seviye (low…max). 'normal' (oto) ya da geçersiz değer → tile varsayılanı.
+  const effort = isEffortLevel(settings.effort) ? settings.effort : def.effort
   const a = [
     '--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
     '--model', cliModel(settings.model),

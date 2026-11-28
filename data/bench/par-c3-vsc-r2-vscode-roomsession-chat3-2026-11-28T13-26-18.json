@@ -1,0 +1,158 @@
+{
+  "scenario": "roomsession-chat3",
+  "arm": "vscode-eq",
+  "label": "par-c3-vsc-r2",
+  "note": "VS Code eşdeğeri: kullanıcının tam ayarları, Focus Room bayrakları yok (scripts/parity-vscode.mjs)",
+  "startedAt": "2026-11-28T13:26:18.495Z",
+  "finishedAt": "2026-11-28T13:26:46.571Z",
+  "durationSec": 28,
+  "error": null,
+  "model": null,
+  "init": {
+    "model": "claude-opus-5-5",
+    "tools": 24,
+    "mcpServers": [
+      "context7:pending",
+      "github:pending",
+      "exa:pending",
+      "tavily:pending",
+      "blender:pending",
+      "claude.ai Claude Docs:pending",
+      "claude.ai Google Drive:needs-auth"
+    ],
+    "skills": 56
+  },
+  "functional": {
+    "ok": true,
+    "checks": {
+      "pkgName": true,
+      "startScript": true,
+      "prints": true
+    }
+  },
+  "totals": {
+    "calls": 3,
+    "input": 16,
+    "cacheWrite": 21586,
+    "cacheRead": 167915,
+    "output": 546,
+    "processedTotal": 190063,
+    "quotaPoints": 0.00934,
+    "cw1h": 21586,
+    "cw5m": 0,
+    "thinking": 139,
+    "turns": 6,
+    "coldTurns": 1,
+    "toolResultChars": 398,
+    "quotaByFamily": {
+      "opus": 0.00934
+    }
+  },
+  "turns": [
+    {
+      "usage": {
+        "input": 4,
+        "output": 235,
+        "cacheWrite": 21176,
+        "cacheRead": 37474,
+        "cw1h": 21176,
+        "cw5m": 0,
+        "thinking": 51
+      },
+      "points": 0.007442652898550724,
+      "cold": true,
+      "numTurns": 2,
+      "tools": 1,
+      "toolResultChars": 185,
+      "isError": false,
+      "modelUsage": {
+        "claude-opus-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 235,
+          "cacheReadInputTokens": 37474,
+          "cacheCreationInputTokens": 21176,
+          "webSearchRequests": 0,
+          "costUSD": 0.18161880000000002,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 51,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 21176,
+          "canonicalModel": "claude-opus-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      }
+    },
+    {
+      "usage": {
+        "input": 6,
+        "output": 130,
+        "cacheWrite": 271,
+        "cacheRead": 64971,
+        "cw1h": 271,
+        "cw5m": 0,
+        "thinking": 0
+      },
+      "points": 0.0009117211956521739,
+      "cold": false,
+      "numTurns": 2,
+      "tools": 1,
+      "toolResultChars": 181,
+      "isError": false,
+      "modelUsage": {
+        "claude-opus-5-5": {
+          "inputTokens": 10,
+          "outputTokens": 365,
+          "cacheReadInputTokens": 102445,
+          "cacheCreationInputTokens": 21447,
+          "webSearchRequests": 0,
+          "costUSD": 0.19940500000000003,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 51,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 21447,
+          "canonicalModel": "claude-opus-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      }
+    },
+    {
+      "usage": {
+        "input": 6,
+        "output": 181,
+        "cacheWrite": 139,
+        "cacheRead": 65470,
+        "cw1h": 139,
+        "cw5m": 0,
+        "thinking": 88
+      },
+      "points": 0.0009854990942028987,
+      "cold": false,
+      "numTurns": 2,
+      "tools": 1,
+      "toolResultChars": 32,
+      "isError": false,
+      "modelUsage": {
+        "claude-opus-5-5": {
+          "inputTokens": 16,
+          "outputTokens": 546,
+          "cacheReadInputTokens": 167915,
+          "cacheCreationInputTokens": 21586,
+          "webSearchRequests": 0,
+          "costUSD": 0.21725500000000003,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 139,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 21586,
+          "canonicalModel": "claude-opus-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      }
+    }
+  ]
+}

@@ -7,6 +7,7 @@ import MultiAgentTile from './MultiAgentTile'
 import { MarkdownTile } from './MarkdownTile'
 import { LibraryNotebookTile } from './LibraryNotebookTile'
 import { parseDefterTile } from './notebook/defterTile'
+import EffortPicker from './EffortPicker'
 import QuotaLine from './QuotaLine'
 import { contextWindowOf, fmtTokens } from '../utils/quotaFormat'
 import { useTexture, useVideoTexture, Html } from '@react-three/drei'
@@ -1119,23 +1120,8 @@ function SessionMesh({ id, width, height, apiBase = '/api/ai-session', icon = '�
               {MODELS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
             </select>
 
-            {/* Effort selector */}
-            <div style={{ display: 'flex', gap: '3px', ...px }}>
-              {[['low','↓'],['normal','→'],['high','↑']].map(([val, icon]) => (
-                <button
-                  key={val}
-                  onClick={e => { e.stopPropagation(); setEffort(val); saveSetting('effort', val) }}
-                  onPointerDown={e => e.stopPropagation()}
-                  title={val === 'low' ? 'Düşük effort' : val === 'normal' ? 'Normal effort' : 'Yüksek effort'}
-                  style={{
-                    padding: '2px 6px', borderRadius: '4px', fontSize: '20px', cursor: 'pointer',
-                    border: effort === val ? '1px solid #60a5fa' : '1px solid #1e3a5f',
-                    background: effort === val ? 'rgba(96,165,250,0.2)' : 'transparent',
-                    color: effort === val ? '#60a5fa' : '#4a6a8a', pointerEvents: 'auto',
-                  }}
-                >{icon} {val}</button>
-              ))}
-            </div>
+            {/* Efor seçici — VS Code ile aynı 5 seviye + oto (Aşama 10b) */}
+            <EffortPicker value={effort} onChange={v => { setEffort(v); saveSetting('effort', v) }} tileType={apiBase.split('/').pop()} model={model} accent="#60a5fa" />
 
             {/* Permission mode selector */}
             <select
@@ -2430,22 +2416,8 @@ function SkillChatMesh({ id, width, height, variant }) {
               {MODELS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
             </select>
 
-            <div style={{ display: 'flex', gap: '3px', ...px }}>
-              {[['low','↓'],['normal','→'],['high','↑']].map(([val, icon]) => (
-                <button
-                  key={val}
-                  onClick={e => { e.stopPropagation(); setEffort(val); saveSetting('effort', val) }}
-                  onPointerDown={e => e.stopPropagation()}
-                  title={val === 'low' ? 'Düşük effort' : val === 'normal' ? 'Normal effort' : 'Yüksek effort'}
-                  style={{
-                    padding: '2px 6px', borderRadius: '4px', fontSize: '20px', cursor: 'pointer',
-                    border: effort === val ? `1px solid ${ACC}` : '1px solid #3a2e5e',
-                    background: effort === val ? 'rgba(167,139,250,0.2)' : 'transparent',
-                    color: effort === val ? ACC : '#6a5a8a', pointerEvents: 'auto',
-                  }}
-                >{icon} {val}</button>
-              ))}
-            </div>
+            {/* Efor seçici — VS Code ile aynı 5 seviye + oto (Aşama 10b) */}
+            <EffortPicker value={effort} onChange={v => { setEffort(v); saveSetting('effort', v) }} tileType={variant.apiBase.split('/').pop()} model={model} accent={ACC} />
 
             {/* Permission mode selector */}
             <select

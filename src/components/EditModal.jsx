@@ -7,6 +7,7 @@ import { loadRoom } from '../utils/loadRoom'
 import { pasteRichTextAsMarkdown } from '../utils/richTextToMarkdown'
 import { mdTileWidth, MD_PX_PER_UNIT, MD_COL_PX_W } from '../utils/markdownRender'
 import { NotebookShelfMenu } from './canvas/NotebookShelf'
+import EffortPicker from './EffortPicker'
 
 const micPulseStyle = `@keyframes micPulse { 0%,100%{opacity:1} 50%{opacity:0.35} }`
 
@@ -1380,21 +1381,8 @@ export function EditModal() {
                   </select>
                 </div>
                 <div>
-                  <label style={{ ...s.label, marginBottom: '4px' }}>Effort (Düşünce derinliği)</label>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    {[['low','Düşük'],['normal','Normal'],['high','Yüksek']].map(([val, label]) => (
-                      <button
-                        key={val}
-                        onClick={() => setSessionEffort(val)}
-                        style={{
-                          flex: 1, padding: '6px', borderRadius: '6px', fontSize: '11px', cursor: 'pointer',
-                          border: sessionEffort === val ? '1px solid #60a5fa' : '1px solid #333',
-                          background: sessionEffort === val ? 'rgba(96,165,250,0.15)' : '#1a1a2e',
-                          color: sessionEffort === val ? '#60a5fa' : '#888',
-                        }}
-                      >{label}</button>
-                    ))}
-                  </div>
+                  <label style={{ ...s.label, marginBottom: '4px' }}>Efor (düşünce derinliği)</label>
+                  <EffortPicker variant="form" value={sessionEffort} onChange={setSessionEffort} tileType="ai-session" model={sessionModel} accent="#60a5fa" />
                 </div>
                 <div>
                   <label style={{ ...s.label, marginBottom: '4px' }}>İzin modu</label>
@@ -1436,21 +1424,8 @@ export function EditModal() {
                   </select>
                 </div>
                 <div>
-                  <label style={{ ...s.label, marginBottom: '4px' }}>Effort (Düşünce derinliği)</label>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    {[['low','Düşük'],['normal','Normal'],['high','Yüksek']].map(([val, label]) => (
-                      <button
-                        key={val}
-                        onClick={() => setSessionEffort(val)}
-                        style={{
-                          flex: 1, padding: '6px', borderRadius: '6px', fontSize: '11px', cursor: 'pointer',
-                          border: sessionEffort === val ? '1px solid #a78bfa' : '1px solid #333',
-                          background: sessionEffort === val ? 'rgba(167,139,250,0.15)' : '#1a1a2e',
-                          color: sessionEffort === val ? '#a78bfa' : '#888',
-                        }}
-                      >{label}</button>
-                    ))}
-                  </div>
+                  <label style={{ ...s.label, marginBottom: '4px' }}>Efor (düşünce derinliği)</label>
+                  <EffortPicker variant="form" value={sessionEffort} onChange={setSessionEffort} tileType="roomchat" model={sessionModel} accent="#a78bfa" />
                 </div>
                 <div>
                   <label style={{ ...s.label, marginBottom: '4px' }}>İzin modu</label>
@@ -1492,21 +1467,8 @@ export function EditModal() {
                   </select>
                 </div>
                 <div>
-                  <label style={{ ...s.label, marginBottom: '4px' }}>Effort (Düşünce derinliği)</label>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    {[['low','Düşük'],['normal','Normal'],['high','Yüksek']].map(([val, label]) => (
-                      <button
-                        key={val}
-                        onClick={() => setSessionEffort(val)}
-                        style={{
-                          flex: 1, padding: '6px', borderRadius: '6px', fontSize: '11px', cursor: 'pointer',
-                          border: sessionEffort === val ? '1px solid #34d399' : '1px solid #333',
-                          background: sessionEffort === val ? 'rgba(52,211,153,0.15)' : '#1a1a2e',
-                          color: sessionEffort === val ? '#34d399' : '#888',
-                        }}
-                      >{label}</button>
-                    ))}
-                  </div>
+                  <label style={{ ...s.label, marginBottom: '4px' }}>Efor (düşünce derinliği)</label>
+                  <EffortPicker variant="form" value={sessionEffort} onChange={setSessionEffort} tileType="roomsession" model={sessionModel} accent="#34d399" />
                 </div>
                 <div>
                   <label style={{ ...s.label, marginBottom: '4px' }}>İzin modu</label>
@@ -1665,21 +1627,8 @@ export function EditModal() {
                   </select>
                 </div>
                 <div>
-                  <label style={{ ...s.label, marginBottom: '4px' }}>Effort (Düşünce derinliği)</label>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    {[['low','Düşük'],['normal','Normal'],['high','Yüksek']].map(([val, label]) => (
-                      <button
-                        key={val}
-                        onClick={() => setSessionEffort(val)}
-                        style={{
-                          flex: 1, padding: '6px', borderRadius: '6px', fontSize: '11px', cursor: 'pointer',
-                          border: sessionEffort === val ? '1px solid #a78bfa' : '1px solid #333',
-                          background: sessionEffort === val ? 'rgba(167,139,250,0.15)' : '#1a1a2e',
-                          color: sessionEffort === val ? '#a78bfa' : '#888',
-                        }}
-                      >{label}</button>
-                    ))}
-                  </div>
+                  <label style={{ ...s.label, marginBottom: '4px' }}>Efor (düşünce derinliği)</label>
+                  <EffortPicker variant="form" value={sessionEffort} onChange={setSessionEffort} tileType="bluprint" model={sessionModel} accent="#a78bfa" />
                 </div>
                 <div>
                   <label style={{ ...s.label, marginBottom: '4px' }}>İzin modu</label>

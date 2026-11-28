@@ -21,85 +21,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import net from 'node:net'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '..')
 
-// ── Senaryolar (bench/scenarios.md ile birebir aynı — orada belgelenir) ───────
-const SCENARIOS = {
-  'direct-cafe': {
-    tileType: 'multiagent',
-    idea: 'tek sayfa HTML cafe sitesi, şık',
-    note: 'multiagent tile — routing "direct"e düşmeli (mimar atlanır)',
-  },
-  'roomsession-crud': {
-    tileType: 'roomsession',
-    goal: 'Express + SQLite todo API: GET /todos, POST /todos, PUT /todos/:id, DELETE /todos/:id endpointleri çalışıyor; package.json ve server.js mevcut; sunucu hatasız başlıyor.',
-    maxIterations: 6,
-    note: 'roomsession LoopFlow — iş turu kalıcı oturum + haiku verify',
-  },
-  'roomchat-3turn': {
-    tileType: 'roomchat',
-    prompts: [
-      'Bu odada hangi içerikler var? Kısaca listele.',
-      'Bu içeriklerden en önemli 3 temayı çıkar ve her birini bir cümleyle açıkla.',
-      'Bu üç temayı tek bir cümlede birleştirerek özetle.',
-    ],
-    note: 'roomchat — 3 turluk sabit sohbet, kalıcı oturumun cache davranışı',
-  },
-  // Faz 3 İş 3.1 ölçümü: turlar arası 6 dk bekleme — 5m TTL olsaydı cache düşerdi;
-  // 1H TTL + uzun idle ile 2./3. turun cacheWrite'ı düşük kalmalı (cache-hit kanıtı).
-  'roomchat-idlegap': {
-    tileType: 'roomchat',
-    gapSec: 360,
-    prompts: [
-      'Bu odada hangi içerikler var? Kısaca listele.',
-      'Bu içeriklerden en önemli 3 temayı çıkar ve her birini bir cümleyle açıkla.',
-      'Bu üç temayı tek bir cümlede birleştirerek özetle.',
-    ],
-    note: 'roomchat — 3 tur, turlar arası 6 dk boşluk; 1H cache + uzun idle doğrulaması',
-  },
-  // Aşama 6: daha zor görev — model seçiminin kaliteye etkisini ölçmek için.
-  // Deterministik kontrol: checkTodoApi + doğrulama/filtre/sayfalama + npm test.
-  'roomsession-api-plus': {
-    tileType: 'roomsession',
-    goal: 'Express + SQLite todo API. Endpointler: GET /todos, POST /todos, PUT /todos/:id, DELETE /todos/:id. '
-      + 'Kurallar: (1) POST ve PUT\'ta title boş/eksikse 400 ve {error} döner; (2) olmayan id için PUT/DELETE 404 döner; '
-      + '(3) GET /todos?completed=true|false tamamlanma durumuna göre filtreler; (4) GET /todos?limit=N&offset=M sayfalar '
-      + '(id artan sırada). Sunucu PORT ortam değişkenini kullanır. package.json\'da "npm test" node:test ile bu '
-      + 'kuralların hepsini test eder ve geçer.',
-    maxIterations: 6,
-    note: 'roomsession LoopFlow — zor görev (doğrulama, filtre, sayfalama, testler); kalite deterministik',
-  },
-  // Aşama 5 ölçümü: aynı zor görev, ama özellik özellik ilerleme yönergesiyle →
-  // döngü doğal olarak birden çok iterasyona yayılır (Anthropic "bir seferde bir
-  // özellik" deseni). Kollar sunucu env'iyle: FOCUS_ROOM_LOOP_EPOCH=accumulate|fresh.
-  'roomsession-features': {
-    tileType: 'roomsession',
-    goalFrom: 'roomsession-api-plus',
-    subagents: 'Bu hedefi özellik özellik ilerlet. Sıra: (1) CRUD endpointleri, (2) title doğrulaması 400, '
-      + '(3) olmayan id 404, (4) completed filtresi, (5) limit/offset sayfalama, (6) tüm kuralları test eden npm test. '
-      + 'Her iterasyonda YALNIZCA sıradaki en fazla 2 özelliği bitir ve dur; sonraki özelliklere geçme.',
-    maxIterations: 6,
-    note: 'roomsession LoopFlow — çok iterasyonlu (2 özellik/iterasyon); epoch kolu FOCUS_ROOM_LOOP_EPOCH ile',
-  },
-  // Aşama 3 TTL A/B: Oda Projesi tile'ında SOHBET (loop değil), turlar arası 6 dk.
-  // 5m TTL'de 2./3. tur prefix'i yeniden yazar (soğuk); 1h'de okur (sıcak). Süreç
-  // PERSIST_IDLE_MS (15 dk) sayesinde canlı kalır → fark yalnız TTL'den gelir.
-  // Kol seçimi sunucu env'iyle: FOCUS_ROOM_LOOP_TTL=5m|1h (bench etiketi kolu yazar).
-  'roomsession-chat-idlegap': {
-    tileType: 'roomsession',
-    gapSec: 360,
-    chatPrompts: [
-      "Bu klasöre package.json yaz: name 'idlegap-demo', scripts.start 'node index.js'. Sadece dosyayı yaz, açıklama yapma.",
-      "index.js yaz: konsola 'merhaba' yazdırsın. Sadece dosyayı yaz, açıklama yapma.",
-      "npm start çalıştır ve çıktıyı tek satırla söyle.",
-    ],
-    note: 'roomsession sohbet — 3 tur, 6 dk boşluk; TTL kolu FOCUS_ROOM_LOOP_TTL ile',
-  },
-}
+// ── Senaryolar: scripts/bench-scenarios.mjs (bench/scenarios.md ile birebir) ──
+import { SCENARIOS, chatPromptsOf } from './bench-scenarios.mjs'
 
 // ── CLI argümanları ───────────────────────────────────────────────────────────
 function arg(name, def = null) {
@@ -426,6 +355,19 @@ async function checkTodoApiPlus(dir) {
   return { ok: Object.values(checks).every(Boolean), checks, reason: base.reason }
 }
 
+// chat3 senaryosu: package.json (name, start) + index.js 'merhaba' basar. Model çağırmaz.
+function checkChat3(dir) {
+  const checks = { pkgName: false, startScript: false, prints: false }
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
+    checks.pkgName = pkg.name === 'idlegap-demo'
+    checks.startScript = pkg.scripts?.start === 'node index.js'
+    const r = spawnSync('node', ['index.js'], { cwd: dir, encoding: 'utf8', timeout: 10000 })
+    checks.prints = /merhaba/i.test(r.stdout || '')
+  } catch {}
+  return { ok: Object.values(checks).every(Boolean), checks }
+}
+
 async function runRoomsessionCrud() {
   const goal = scenario.goal || SCENARIOS[scenario.goalFrom]?.goal
   const media = await api('POST', '/api/roomsession', tileBody({
@@ -461,13 +403,14 @@ async function runRoomchat3turn() {
 async function runRoomsessionChatIdlegap() {
   const media = await api('POST', '/api/roomsession', tileBody())
   console.log(`  tile oluşturuldu: ${media.id}`)
-  for (let i = 0; i < scenario.chatPrompts.length; i++) {
-    if (i > 0) {
+  const prompts = chatPromptsOf(scenarioName)
+  for (let i = 0; i < prompts.length; i++) {
+    if (i > 0 && scenario.gapSec) {
       console.log(`  ${scenario.gapSec}s bekleniyor (TTL ölçümü)…`)
       await sleep(scenario.gapSec * 1000)
     }
-    console.log(`  tur ${i + 1}/${scenario.chatPrompts.length}`)
-    await driveSSE('POST', '/api/roomsession/message', { mediaId: media.id, message: scenario.chatPrompts[i] })
+    console.log(`  tur ${i + 1}/${prompts.length}`)
+    await driveSSE('POST', '/api/roomsession/message', { mediaId: media.id, message: prompts[i] })
   }
   return { mediaId: media.id, recall: null }
 }
@@ -480,6 +423,8 @@ const RUNNERS = {
   'roomchat-3turn': runRoomchat3turn,
   'roomchat-idlegap': runRoomchat3turn,
   'roomsession-chat-idlegap': runRoomsessionChatIdlegap,
+  'roomsession-api-plus-chat': runRoomsessionChatIdlegap,
+  'roomsession-chat3': runRoomsessionChatIdlegap,
 }
 
 // ── Ana akış ──────────────────────────────────────────────────────────────────
@@ -506,9 +451,11 @@ async function main() {
   const finishedAt = new Date()
   // Kalite: roomsession-crud için deterministik API kontrolü (model çağırmaz).
   let functional = null
-  if (['roomsession-crud', 'roomsession-api-plus', 'roomsession-features'].includes(scenarioName) && !error) {
+  if (['roomsession-crud', 'roomsession-api-plus', 'roomsession-features', 'roomsession-api-plus-chat', 'roomsession-chat3'].includes(scenarioName) && !error) {
     const dir = path.join(ROOT, 'room-projects', String(bench.id))
-    functional = scenarioName === 'roomsession-crud' ? await checkTodoApi(dir) : await checkTodoApiPlus(dir)
+    functional = scenarioName === 'roomsession-crud' ? await checkTodoApi(dir)
+      : scenarioName === 'roomsession-chat3' ? checkChat3(dir)
+      : await checkTodoApiPlus(dir)
     console.log(`[bench] kalite (API kontrolü): ${functional.ok ? 'GEÇTİ' : 'KALDI'} ${JSON.stringify(functional.checks)}${functional.reason ? ' — ' + functional.reason : ''}`)
   }
   // usage-daily debounce'lu (5 sn) yazılır; flush'ı bekle.
@@ -566,7 +513,7 @@ async function main() {
 }
 
 if (CHECK_ONLY) {
-  const fn = process.argv.includes('--plus') ? checkTodoApiPlus : checkTodoApi
+  const fn = process.argv.includes('--chat3') ? async (d) => checkChat3(d) : process.argv.includes('--plus') ? checkTodoApiPlus : checkTodoApi
   fn(path.resolve(CHECK_ONLY)).then((r) => { console.log(JSON.stringify(r)); process.exit(r.ok ? 0 : 3) })
 } else {
   main().catch((e) => { console.error('[bench] hata:', e.message); process.exit(1) })

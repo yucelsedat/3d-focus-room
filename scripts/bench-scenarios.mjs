@@ -1,0 +1,101 @@
+// Bench senaryoları — scripts/bench.mjs (tile kolları) ve scripts/parity-vscode.mjs
+// (Aşama 10: VS Code eşdeğeri kol) aynı hedef metnini buradan okur; iki kol harfi
+// harfine aynı görevi alır. Belgeleme: bench/scenarios.md.
+
+// ── Senaryolar (bench/scenarios.md ile birebir aynı — orada belgelenir) ───────
+export const SCENARIOS = {
+  'direct-cafe': {
+    tileType: 'multiagent',
+    idea: 'tek sayfa HTML cafe sitesi, şık',
+    note: 'multiagent tile — routing "direct"e düşmeli (mimar atlanır)',
+  },
+  'roomsession-crud': {
+    tileType: 'roomsession',
+    goal: 'Express + SQLite todo API: GET /todos, POST /todos, PUT /todos/:id, DELETE /todos/:id endpointleri çalışıyor; package.json ve server.js mevcut; sunucu hatasız başlıyor.',
+    maxIterations: 6,
+    note: 'roomsession LoopFlow — iş turu kalıcı oturum + haiku verify',
+  },
+  'roomchat-3turn': {
+    tileType: 'roomchat',
+    prompts: [
+      'Bu odada hangi içerikler var? Kısaca listele.',
+      'Bu içeriklerden en önemli 3 temayı çıkar ve her birini bir cümleyle açıkla.',
+      'Bu üç temayı tek bir cümlede birleştirerek özetle.',
+    ],
+    note: 'roomchat — 3 turluk sabit sohbet, kalıcı oturumun cache davranışı',
+  },
+  // Faz 3 İş 3.1 ölçümü: turlar arası 6 dk bekleme — 5m TTL olsaydı cache düşerdi;
+  // 1H TTL + uzun idle ile 2./3. turun cacheWrite'ı düşük kalmalı (cache-hit kanıtı).
+  'roomchat-idlegap': {
+    tileType: 'roomchat',
+    gapSec: 360,
+    prompts: [
+      'Bu odada hangi içerikler var? Kısaca listele.',
+      'Bu içeriklerden en önemli 3 temayı çıkar ve her birini bir cümleyle açıkla.',
+      'Bu üç temayı tek bir cümlede birleştirerek özetle.',
+    ],
+    note: 'roomchat — 3 tur, turlar arası 6 dk boşluk; 1H cache + uzun idle doğrulaması',
+  },
+  // Aşama 6: daha zor görev — model seçiminin kaliteye etkisini ölçmek için.
+  // Deterministik kontrol: checkTodoApi + doğrulama/filtre/sayfalama + npm test.
+  'roomsession-api-plus': {
+    tileType: 'roomsession',
+    goal: 'Express + SQLite todo API. Endpointler: GET /todos, POST /todos, PUT /todos/:id, DELETE /todos/:id. '
+      + 'Kurallar: (1) POST ve PUT\'ta title boş/eksikse 400 ve {error} döner; (2) olmayan id için PUT/DELETE 404 döner; '
+      + '(3) GET /todos?completed=true|false tamamlanma durumuna göre filtreler; (4) GET /todos?limit=N&offset=M sayfalar '
+      + '(id artan sırada). Sunucu PORT ortam değişkenini kullanır. package.json\'da "npm test" node:test ile bu '
+      + 'kuralların hepsini test eder ve geçer.',
+    maxIterations: 6,
+    note: 'roomsession LoopFlow — zor görev (doğrulama, filtre, sayfalama, testler); kalite deterministik',
+  },
+  // Aşama 5 ölçümü: aynı zor görev, ama özellik özellik ilerleme yönergesiyle →
+  // döngü doğal olarak birden çok iterasyona yayılır (Anthropic "bir seferde bir
+  // özellik" deseni). Kollar sunucu env'iyle: FOCUS_ROOM_LOOP_EPOCH=accumulate|fresh.
+  'roomsession-features': {
+    tileType: 'roomsession',
+    goalFrom: 'roomsession-api-plus',
+    subagents: 'Bu hedefi özellik özellik ilerlet. Sıra: (1) CRUD endpointleri, (2) title doğrulaması 400, '
+      + '(3) olmayan id 404, (4) completed filtresi, (5) limit/offset sayfalama, (6) tüm kuralları test eden npm test. '
+      + 'Her iterasyonda YALNIZCA sıradaki en fazla 2 özelliği bitir ve dur; sonraki özelliklere geçme.',
+    maxIterations: 6,
+    note: 'roomsession LoopFlow — çok iterasyonlu (2 özellik/iterasyon); epoch kolu FOCUS_ROOM_LOOP_EPOCH ile',
+  },
+  // Aşama 3 TTL A/B: Oda Projesi tile'ında SOHBET (loop değil), turlar arası 6 dk.
+  // 5m TTL'de 2./3. tur prefix'i yeniden yazar (soğuk); 1h'de okur (sıcak). Süreç
+  // PERSIST_IDLE_MS (15 dk) sayesinde canlı kalır → fark yalnız TTL'den gelir.
+  // Kol seçimi sunucu env'iyle: FOCUS_ROOM_LOOP_TTL=5m|1h (bench etiketi kolu yazar).
+  'roomsession-chat-idlegap': {
+    tileType: 'roomsession',
+    gapSec: 360,
+    chatPrompts: [
+      "Bu klasöre package.json yaz: name 'idlegap-demo', scripts.start 'node index.js'. Sadece dosyayı yaz, açıklama yapma.",
+      "index.js yaz: konsola 'merhaba' yazdırsın. Sadece dosyayı yaz, açıklama yapma.",
+      "npm start çalıştır ve çıktıyı tek satırla söyle.",
+    ],
+    note: 'roomsession sohbet — 3 tur, 6 dk boşluk; TTL kolu FOCUS_ROOM_LOOP_TTL ile',
+  },
+  // Aşama 10 VS Code paritesi. Tile SOHBET kolları: VS Code'daki gibi hedef tek mesajla
+  // verilir (döngü/verify yok). Karşı kol scripts/parity-vscode.mjs aynı metni alır.
+  'roomsession-api-plus-chat': {
+    tileType: 'roomsession',
+    gapSec: 0,
+    chatPromptsFrom: 'roomsession-api-plus',
+    note: 'roomsession sohbet — api-plus hedefi tek mesaj; VS Code kolu ile birebir aynı görev',
+  },
+  'roomsession-chat3': {
+    tileType: 'roomsession',
+    gapSec: 0,
+    chatPromptsFrom: 'roomsession-chat-idlegap',
+    note: 'roomsession sohbet — 3 küçük tur, boşluksuz; VS Code kolu ile birebir aynı',
+  },
+}
+
+// Bir senaryonun sohbet mesajları (chatPromptsFrom: başka senaryonun goal'ü ya da chatPrompts'u).
+export function chatPromptsOf(name) {
+  const sc = SCENARIOS[name]
+  if (!sc) return null
+  if (sc.chatPrompts) return sc.chatPrompts
+  const src = SCENARIOS[sc.chatPromptsFrom]
+  if (!src) return null
+  return src.chatPrompts || [src.goal]
+}

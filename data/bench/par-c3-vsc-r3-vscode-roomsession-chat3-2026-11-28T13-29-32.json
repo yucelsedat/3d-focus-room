@@ -1,0 +1,107 @@
+{
+  "scenario": "roomsession-chat3",
+  "arm": "vscode-eq",
+  "label": "par-c3-vsc-r3",
+  "note": "VS Code eşdeğeri: kullanıcının tam ayarları, Focus Room bayrakları yok (scripts/parity-vscode.mjs)",
+  "startedAt": "2026-11-28T13:29:32.669Z",
+  "finishedAt": "2026-11-28T13:29:37.499Z",
+  "durationSec": 5,
+  "error": null,
+  "model": null,
+  "init": {
+    "model": "claude-opus-5-5",
+    "tools": 24,
+    "mcpServers": [
+      "context7:pending",
+      "github:pending",
+      "exa:pending",
+      "tavily:pending",
+      "blender:pending",
+      "claude.ai Claude Docs:pending",
+      "claude.ai Google Drive:needs-auth"
+    ],
+    "skills": 56
+  },
+  "functional": {
+    "ok": false,
+    "checks": {
+      "pkgName": false,
+      "startScript": false,
+      "prints": false
+    }
+  },
+  "totals": {
+    "calls": 3,
+    "input": 0,
+    "cacheWrite": 0,
+    "cacheRead": 0,
+    "output": 0,
+    "processedTotal": 0,
+    "quotaPoints": 0,
+    "cw1h": 0,
+    "cw5m": 0,
+    "thinking": 0,
+    "turns": 3,
+    "coldTurns": 0,
+    "toolResultChars": 0,
+    "quotaByFamily": {
+      "opus": 0
+    }
+  },
+  "turns": [
+    {
+      "usage": {
+        "input": 0,
+        "output": 0,
+        "cacheWrite": 0,
+        "cacheRead": 0,
+        "cw1h": 0,
+        "cw5m": 0,
+        "thinking": 0
+      },
+      "points": 0,
+      "cold": false,
+      "numTurns": 1,
+      "tools": 0,
+      "toolResultChars": 0,
+      "isError": true,
+      "modelUsage": {}
+    },
+    {
+      "usage": {
+        "input": 0,
+        "output": 0,
+        "cacheWrite": 0,
+        "cacheRead": 0,
+        "cw1h": 0,
+        "cw5m": 0,
+        "thinking": 0
+      },
+      "points": 0,
+      "cold": false,
+      "numTurns": 1,
+      "tools": 0,
+      "toolResultChars": 0,
+      "isError": true,
+      "modelUsage": {}
+    },
+    {
+      "usage": {
+        "input": 0,
+        "output": 0,
+        "cacheWrite": 0,
+        "cacheRead": 0,
+        "cw1h": 0,
+        "cw5m": 0,
+        "thinking": 0
+      },
+      "points": 0,
+      "cold": false,
+      "numTurns": 1,
+      "tools": 0,
+      "toolResultChars": 0,
+      "isError": true,
+      "modelUsage": {}
+    }
+  ]
+}

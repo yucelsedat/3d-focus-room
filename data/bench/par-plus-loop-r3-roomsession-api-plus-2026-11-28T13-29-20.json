@@ -1,0 +1,75 @@
+{
+  "scenario": "roomsession-api-plus",
+  "label": "par-plus-loop-r3",
+  "note": "roomsession LoopFlow — zor görev (doğrulama, filtre, sayfalama, testler); kalite deterministik",
+  "startedAt": "2026-11-28T13:29:20.802Z",
+  "finishedAt": "2026-11-28T13:29:23.242Z",
+  "durationSec": 2,
+  "mediaId": 1795872560825,
+  "error": null,
+  "tileModel": null,
+  "functional": {
+    "ok": false,
+    "reason": "package.json yok",
+    "checks": {}
+  },
+  "verifyFalsePositive": false,
+  "usageDelta": {
+    "roomsession": {
+      "calls": 1,
+      "input": 0,
+      "cacheWrite": 0,
+      "cacheRead": 0,
+      "output": 0,
+      "processedTotal": 0,
+      "quotaPoints": 0,
+      "turns": 1,
+      "coldTurns": 0,
+      "cw1h": 0,
+      "cw5m": 0,
+      "thinking": 0,
+      "toolResultChars": 0
+    }
+  },
+  "totals": {
+    "calls": 1,
+    "input": 0,
+    "cacheWrite": 0,
+    "cacheRead": 0,
+    "output": 0,
+    "processedTotal": 0,
+    "quotaPoints": 0,
+    "turns": 1,
+    "coldTurns": 0,
+    "cw1h": 0,
+    "cw5m": 0,
+    "thinking": 0,
+    "toolResultChars": 0
+  },
+  "recall": {
+    "iteration": 0,
+    "maxIterations": 6,
+    "status": "error",
+    "respawns": 0,
+    "usage": {
+      "calls": 1,
+      "input": 0,
+      "cacheWrite": 0,
+      "cacheRead": 0,
+      "output": 0,
+      "processedTotal": 0,
+      "quotaPoints": 0,
+      "cw1h": 0,
+      "cw5m": 0,
+      "thinking": 0,
+      "turns": 1,
+      "coldTurns": 0,
+      "toolResultChars": 0,
+      "quotaByFamily": {
+        "opus": 0
+      }
+    },
+    "epochMode": "accumulate",
+    "history": []
+  }
+}

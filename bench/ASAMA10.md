@@ -1,0 +1,73 @@
+# Aşama 10 — VS Code paritesi: Oda Projesi tile'ı VS Code'dan pahalı mı?
+
+Tarih: 2026-11-28 · Branch: `asama10-vscode-parite` · Ham veri: `data/bench/par-*.json`
+
+## Soru
+
+Kullanıcının asıl ihtiyacı şu: Oda Projesi tile'ında proje geliştirmek, aynı işi VS Code
+eklentisinde yapmakla aynı maliyette olmalı. Önceki aşamalar tile'ı hep kendi eski hâliyle
+kıyasladı, VS Code ile yan yana hiç ölçmedi.
+
+## Düzenek
+
+| Kol | Ne | Nasıl |
+|---|---|---|
+| **V** VS Code eşdeğeri | kullanıcının tam ayarları | `scripts/parity-vscode.mjs`: kalıcı stream-json `claude` süreci, varsayılan ayar kaynakları (56 skill, 4 eklenti, 7 MCP sunucusu, `~/.claude/CLAUDE.md`, `opus` + `effortLevel: high`). Focus Room'a özgü hiçbir bayrak yok. |
+| **T** tile sohbet | Oda Projesi, döngü yok | hedef tek mesaj olarak verilir (`/api/roomsession/message`); VS Code'daki kullanım budur |
+| **L** tile döngü | Oda Projesi LoopFlow | iş turu + Haiku verify (`roomsession-api-plus`) |
+
+- Görevler (iki kol aynı metni `scripts/bench-scenarios.mjs`'ten okur):
+  - **api-plus:** Express + SQLite todo API. Doğrulama, 404, filtre, sayfalama ve `npm test` ister.
+  - **chat3:** 3 küçük sohbet turu (package.json → index.js → `npm start`), boşluksuz.
+- Kalite deterministik kontrol edildi (`bench.mjs --check-only`). Model hiçbir kolda çağrılmadı.
+- Koşular **dönüşümlü** yapıldı: V, T, L, V, T, … Tüm kollar aynı temiz env ile başladı: bu oturumdan sızan `CLAUDE*` değişkenleri silindi.
+- Bilinçli farklar:
+  - V kolu izinsiz çalışsın diye `--dangerously-skip-permissions` aldı. Dev sunucusunu öldürmesin diye bash-guard hook'u da eklendi; bu hook token harcamaz.
+  - Gerçek eklentinin eklediği IDE bölümü ve IDE MCP aracı taklit edilmedi. Bu yüzden V kolu gerçek VS Code'dan **biraz ucuz** ölçülüyor, yani sonuç VS Code lehine muhafazakâr.
+- Geçersiz koşular: 3. tur 16:27–16:29 arasında API hatasıyla kesildi (`is_error`, 0 token). Dört koşu atıldı, tur `r3b` olarak yeniden koşuldu. Script artık böyle koşuları `invalid` diye işaretliyor.
+
+## Sonuç
+
+Tablodaki değerler tahmini haftalık sayaç yüzdesi; `quotaPoints`, Opus ağırlıkları.
+
+| Görev | Kol | n | q̄ | ± | Kalite | cache yazma | cache okuma | çıktı |
+|---|---|---|---|---|---|---|---|---|
+| api-plus | **V** VS Code | 3 | **0.0270** | 0.0020 | ✓✓✓ | 28.9K | 216K | 7.45K |
+| api-plus | **T** tile sohbet | 3 | **0.0179** (−%34) | 0.0007 | ✓✓✓ | 13.3K | 93K | 5.97K |
+| api-plus | **L** tile döngü | 3 | **0.0161** (−%40) | 0.0011 | ✓✓✓ | 24.7K* | 105K* | 5.99K* |
+| chat3 | **V** VS Code | 3 | **0.0093** | 0.0001 | ✓✓✓ | 21.6K | 168K | 0.53K |
+| chat3 | **T** tile sohbet | 4 | **0.0042** (−%55) | 0.0001 | ✓✓✓✓ | 7.6K | 100K | 0.47K |
+
+\* L kolunun token'ları verify sürecini de içerir. Verify Haiku 5.5 ile çalıştığı için kotaya etkisi ~0.0001.
+
+**Cevap:** Oda Projesi tile'ı aynı işi VS Code eşdeğerinden **%34-55 daha ucuza** yapıyor. Kalite tüm koşularda aynı.
+
+## Fark nereden geliyor (api-plus, V − T = 0.0091)
+
+| Kalem | V | T | Fark | Payı |
+|---|---|---|---|---|
+| cache yazma (÷3.2M) | 0.0090 | 0.0042 | 0.0049 | **%53** |
+| çıktı (÷460K) | 0.0162 | 0.0130 | 0.0032 | **%35** |
+| cache okuma (÷120M) | 0.0018 | 0.0008 | 0.0010 | %11 |
+
+1. **Sabit yük** (cache yazma + okuma, farkın ~%64'ü): chat3'te V kolunun her isteği ~65K token bağlamla gidiyor, T kolununki ~34K. Aradaki ~31K token kullanıcı ortamının her istekte taşıdığı yük:
+   - skill listesi (56 skill),
+   - eklenti ve MCP talimatları,
+   - global CLAUDE.md,
+   - dinamik sistem istemi bölümleri.
+
+   Bu yük ilk turda cache'e yazılıyor; o tur V'de 21-31K, T'de 7-14K. Sonraki her istekte de okunuyor. Tile bunu Aşama 3 diyetiyle (`--disable-slash-commands`, `--exclude-dynamic-system-prompt-sections`) kesiyor.
+2. **Efor** (farkın ~%35'i): kullanıcının `effortLevel: high` ayarı VS Code'a uygulanıyor. Tile `medium` kullanıyor. Çıktı +%25 (7.45K vs 5.97K) ve sayaçta en pahalı token türü bu. Bu görevde kalite farkı ölçülmedi, ama `high` daha zor işlerde fark yaratabilir. Bu kalite kararı, kullanıcıya bırakıldı.
+
+Döngü (L) sohbetten (T) pahalı değil. Verify Haiku'da neredeyse bedava ve iş turu biraz daha az çıktı üretti. Bu fark varyans içinde (n=3).
+
+## Ne anlama geliyor
+
+- "VS Code'daki verimlilik" token fiyatından gelmiyor. Aynı CLI, aynı fiyat, aynı önbellek (1h TTL).
+- Tile şu an VS Code'dan ucuz. VS Code'u birebir kopyalamak tile'ı **pahalılaştırırdı**: skill/eklenti yükü geri gelir ve efor `high` olur.
+- Uzun VS Code oturumlarının pahalı olmasının sebebi bağlam büyümesi. Bu oturumun ortalama bağlamı ~366K'ydı ve her istek bunu okur. Aynı kural tile için de geçerli: uzun sohbetlerde maliyeti bağlam büyüklüğü belirler, ayar farkı değil.
+
+## Açık kalanlar
+
+- `high` ile `medium` eforun **zor görevde** kalite farkı ölçülmedi. api-plus her iki eforda da geçti; ayırt edici bir görev gerekir.
+- Gerçek eklentinin IDE bölümü ölçülmedi. Bu yalnızca V'yi pahalılaştırır, sonucu değiştirmez.

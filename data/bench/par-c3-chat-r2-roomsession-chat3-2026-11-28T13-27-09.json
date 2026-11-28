@@ -1,0 +1,53 @@
+{
+  "scenario": "roomsession-chat3",
+  "label": "par-c3-chat-r2",
+  "note": "roomsession sohbet — 3 küçük tur, boşluksuz; VS Code kolu ile birebir aynı",
+  "startedAt": "2026-11-28T13:27:09.074Z",
+  "finishedAt": "2026-11-28T13:27:30.340Z",
+  "durationSec": 21,
+  "mediaId": 1795872429107,
+  "error": null,
+  "tileModel": null,
+  "functional": {
+    "ok": true,
+    "checks": {
+      "pkgName": true,
+      "startScript": true,
+      "prints": true
+    }
+  },
+  "verifyFalsePositive": null,
+  "usageDelta": {
+    "roomsession": {
+      "calls": 3,
+      "input": 16,
+      "cacheWrite": 7484,
+      "cacheRead": 94759,
+      "output": 518,
+      "processedTotal": 102777,
+      "quotaPoints": 0.004262,
+      "turns": 6,
+      "coldTurns": 1,
+      "cw1h": 7484,
+      "cw5m": 0,
+      "thinking": 40,
+      "toolResultChars": 69
+    }
+  },
+  "totals": {
+    "calls": 3,
+    "input": 16,
+    "cacheWrite": 7484,
+    "cacheRead": 94759,
+    "output": 518,
+    "processedTotal": 102777,
+    "quotaPoints": 0.004262,
+    "turns": 6,
+    "coldTurns": 1,
+    "cw1h": 7484,
+    "cw5m": 0,
+    "thinking": 40,
+    "toolResultChars": 69
+  },
+  "recall": null
+}

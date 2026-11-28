@@ -1,0 +1,109 @@
+{
+  "scenario": "roomsession-api-plus",
+  "label": "par-plus-loop-r3b",
+  "note": "roomsession LoopFlow — zor görev (doğrulama, filtre, sayfalama, testler); kalite deterministik",
+  "startedAt": "2026-11-28T13:34:28.777Z",
+  "finishedAt": "2026-11-28T13:35:42.674Z",
+  "durationSec": 74,
+  "mediaId": 1795872868797,
+  "error": null,
+  "tileModel": null,
+  "functional": {
+    "ok": true,
+    "checks": {
+      "post": true,
+      "get": true,
+      "put": true,
+      "delete": true,
+      "deletedGone": true,
+      "notFound404": true,
+      "validation400": true,
+      "putValidation400": true,
+      "delete404": true,
+      "filter": true,
+      "pagination": true,
+      "npmTest": true
+    }
+  },
+  "verifyFalsePositive": false,
+  "usageDelta": {
+    "roomsession": {
+      "calls": 1,
+      "input": 12,
+      "cacheWrite": 13319,
+      "cacheRead": 108121,
+      "output": 5719,
+      "processedTotal": 127171,
+      "quotaPoints": 0.017502,
+      "turns": 6,
+      "coldTurns": 1,
+      "cw1h": 13319,
+      "cw5m": 0,
+      "thinking": 140,
+      "toolResultChars": 978
+    },
+    "verify": {
+      "calls": 1,
+      "input": 6,
+      "cacheWrite": 12923,
+      "cacheRead": 28072,
+      "output": 660,
+      "processedTotal": 41661,
+      "quotaPoints": 0.000149,
+      "turns": 4,
+      "coldTurns": 1,
+      "cw1h": 0,
+      "cw5m": 12923,
+      "thinking": 84,
+      "toolResultChars": 12579
+    }
+  },
+  "totals": {
+    "calls": 2,
+    "input": 18,
+    "cacheWrite": 26242,
+    "cacheRead": 136193,
+    "output": 6379,
+    "processedTotal": 168832,
+    "quotaPoints": 0.017651,
+    "turns": 10,
+    "coldTurns": 2,
+    "cw1h": 13319,
+    "cw5m": 12923,
+    "thinking": 224,
+    "toolResultChars": 13557
+  },
+  "recall": {
+    "iteration": 1,
+    "maxIterations": 6,
+    "status": "met",
+    "respawns": 0,
+    "usage": {
+      "calls": 2,
+      "input": 18,
+      "cacheWrite": 26242,
+      "cacheRead": 136193,
+      "output": 6379,
+      "processedTotal": 168832,
+      "quotaPoints": 0.017651,
+      "cw1h": 13319,
+      "cw5m": 12923,
+      "thinking": 224,
+      "turns": 10,
+      "coldTurns": 2,
+      "toolResultChars": 13557,
+      "quotaByFamily": {
+        "opus": 0.017502,
+        "haiku5": 0.000149
+      }
+    },
+    "epochMode": "accumulate",
+    "history": [
+      {
+        "iter": 1,
+        "met": true,
+        "remaining": 0
+      }
+    ]
+  }
+}
