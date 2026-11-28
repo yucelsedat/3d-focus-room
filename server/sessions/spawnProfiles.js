@@ -13,11 +13,14 @@
 
 import { TILE_EFFORT_DEFAULTS, isEffortLevel } from '../../src/utils/effort.js'
 
-// Standalone claude CLI bazı UI model adlarını (ör. claude-fable-5) tanımıyor.
-// --model'e geçmeden önce desteklenen bir ada normalize et. Fable 5 ≈ Opus.
+// UI model adı → --model değeri. Boş ya da eski kayıtlı `claude-fable-5` → 'opus'
+// (eskiden her fable* 'opus'a çevriliyordu; o oturumlar fiilen Opus'ta koştu, öyle kalır).
+// Güncel adlar (claude-fable-5-2, claude-opus-5-5, …) ve takma adlar olduğu gibi geçer:
+// CLI 2.1.x 'fable' takma adını ve tam Fable adlarını tanıyor.
 export function cliModel(model) {
-  if (!model || /fable/i.test(model)) return 'opus'
-  return model
+  const m = String(model || '').trim()
+  if (!m || m === 'claude-fable-5') return 'opus'
+  return m
 }
 
 // Doğrulama ve proje-türü tespiti: pahalı tile modeliyle koşturmak israf.
@@ -59,10 +62,16 @@ const effortArgs = (level) => (level ? ['--effort', level] : [])
 
 // Aşama 3: model aşırı yüklüyken (529) döngü durmasın. CLI ana modeli her turun
 // başında yeniden dener; yedek yalnız o tur için kullanılır (maliyet etkisi yok,
-// güvenilirlik). Tek-atış Haiku 5.5 → 4.5; kalıcı Opus → Sonnet (diğer modellerde yok).
+// güvenilirlik). Tek-atış Haiku 5.5 → 4.5; kalıcı Opus → Sonnet, Fable → Opus
+// (diğer modellerde yok). Hem takma ad ('opus') hem tam ad (claude-opus-5-5) eşleşir.
 export const VERIFY_FALLBACK_MODEL = 'claude-haiku-4-5-20251001'
 const fallbackArgs = (model) => (model ? ['--fallback-model', model] : [])
-const persistentFallback = (cliModelName) => (cliModelName === 'opus' ? 'sonnet' : null)
+const persistentFallback = (cliModelName) => {
+  const m = String(cliModelName || '').toLowerCase()
+  if (/fable/.test(m)) return 'opus'
+  if (/opus/.test(m)) return 'sonnet'
+  return null
+}
 
 // Kalıcı tile varsayılanları. Tile ayarı (settings.effort ≠ 'normal', settings.skills)
 // bunların üstüne yazar. Listede olmayan tile = eski davranış (skill açık, efor miras).

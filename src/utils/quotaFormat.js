@@ -15,6 +15,18 @@ export function contextWindowOf(ev, fallback = 200000) {
   return fallback
 }
 
+// Bağlam doluluğu. result.usage turdaki TÜM API isteklerinin toplamıdır (araç çağrılı
+// turda gerçek bağlamın 10 katına çıkabilir); sunucu son ana-konuşma isteğini
+// ev.contextUsage olarak ekler. Eski sunucu için yedek: usage.iterations[0] (son istek).
+export function contextUsageOf(ev) {
+  if (ev?.contextUsage && Number.isFinite(ev.contextUsage.used)) return ev.contextUsage
+  const u = ev?.usage?.iterations?.[0] || ev?.usage || {}
+  const fresh = u.input_tokens || 0
+  const cached = u.cache_read_input_tokens || 0
+  const created = u.cache_creation_input_tokens || 0
+  return { used: fresh + cached + created, fresh, cached, created }
+}
+
 export function fmtTokens(n) {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0)}M`
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`

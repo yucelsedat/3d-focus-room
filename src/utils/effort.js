@@ -47,11 +47,11 @@ export function normalizeEffortSetting(v) {
 }
 
 // Tile UI model adı → CLI'ın kanonik model adı (modelSettings anahtarı bununla eşleşir).
-// cliModel() (spawnProfiles) fable* → 'opus' eşlemesini yapar; 'opus' bugün Opus 5.5.
-const ALIAS_CANONICAL = { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' }
+// cliModel() (spawnProfiles) boş/eski `claude-fable-5` → 'opus' eşlemesini yapar; 'opus' bugün Opus 5.5.
+const ALIAS_CANONICAL = { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' }
 export function canonicalModel(model) {
   const m = String(model || '').trim().toLowerCase()
-  if (!m || /fable/.test(m)) return ALIAS_CANONICAL.opus   // cliModel ile aynı eşleme
+  if (!m || m === 'claude-fable-5') return ALIAS_CANONICAL.opus   // cliModel ile aynı eşleme
   return ALIAS_CANONICAL[m] || m
 }
 

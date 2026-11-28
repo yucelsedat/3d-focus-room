@@ -10,7 +10,9 @@ import { parseDefterTile } from './notebook/defterTile'
 import EffortPicker from './EffortPicker'
 import SkillsToggle from './SkillsToggle'
 import QuotaLine from './QuotaLine'
-import { contextWindowOf, fmtTokens } from '../utils/quotaFormat'
+import ModelOptions from './ModelOptions'
+import { DEFAULT_MODEL, normalizeModel } from '../utils/models'
+import { contextWindowOf, contextUsageOf, fmtTokens } from '../utils/quotaFormat'
 import { useTexture, useVideoTexture, Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { marked } from 'marked'
@@ -637,19 +639,13 @@ function SessionMesh({ id, width, height, apiBase = '/api/ai-session', icon = '�
   const pxHeight = Math.round(h * SESSION_PX_PER_UNIT)
   const scaleFactor = w * 40 / pxWidth
 
-  const MODELS = [
-    { value: 'claude-fable-5',           label: 'Fable 5' },
-    { value: 'claude-opus-4-8',          label: 'Opus 4.8' },
-    { value: 'claude-sonnet-4-6',        label: 'Sonnet 4.6' },
-    { value: 'claude-haiku-4-5-20251001',label: 'Haiku 4.5' },
-  ]
 
   const [messages, setMessages]       = useState([])
   const [streaming, setStreaming]     = useState(false)
   const [thinking, setThinking]       = useState(false)
   const [connected, setConnected]     = useState(false)
   const [error, setError]             = useState(null)
-  const [model, setModel]             = useState('claude-fable-5')
+  const [model, setModel]             = useState(DEFAULT_MODEL)
   const [effort, setEffort]           = useState('normal')
   const [skillsOn, setSkillsOn]       = useState(null)   // null = sunucu yanıtı bekleniyor
   const [permMode, setPermMode]       = useState('bypassPermissions')
@@ -785,7 +781,7 @@ function SessionMesh({ id, width, height, apiBase = '/api/ai-session', icon = '�
         if (cancelled) return
         if (data.error) { setError(data.error); return }
         setConnected(true)
-        if (data.model)  setModel(data.model)
+        if (data.model)  setModel(normalizeModel(data.model))
         if (data.effort) setEffort(data.effort)
         if (typeof data.skills === 'boolean') setSkillsOn(data.skills)
         if (data.permissionMode) setPermMode(data.permissionMode)
@@ -908,10 +904,10 @@ function SessionMesh({ id, width, height, apiBase = '/api/ai-session', icon = '�
             }
 
             if (ev.type === 'result' && ev.usage) {
-              const fresh = ev.usage.input_tokens || 0
-              const cached = ev.usage.cache_read_input_tokens || 0
-              const created = ev.usage.cache_creation_input_tokens || 0
-              setContextTokens({ used: fresh + cached + created, window: contextWindowOf(ev), fresh, cached, created, quota: ev.quota || null })
+              // result.usage turdaki tüm isteklerin TOPLAMI — bağlam için sunucunun
+              // son-istek ölçümü (contextUsage) kullanılır (contextUsageOf, utils/quotaFormat).
+              const { used, fresh, cached, created } = contextUsageOf(ev)
+              setContextTokens({ used, window: contextWindowOf(ev), fresh, cached, created, quota: ev.quota || null })
               if (ev.quota?.points) setSessionQuota((q) => q + ev.quota.points)
             }
   }
@@ -1120,7 +1116,7 @@ function SessionMesh({ id, width, height, apiBase = '/api/ai-session', icon = '�
               onPointerDown={e => e.stopPropagation()}
               style={{ background: '#0d1f2d', border: '1px solid #2a5a8a', color: '#60a5fa', borderRadius: '4px', fontSize: '20px', padding: '2px 6px', cursor: 'pointer', pointerEvents: 'auto', outline: 'none' }}
             >
-              {MODELS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+              <ModelOptions />
             </select>
 
             {/* Efor seçici — VS Code ile aynı 5 seviye + oto (Aşama 10b) */}
@@ -2020,19 +2016,13 @@ function SkillChatMesh({ id, width, height, variant }) {
   const pxHeight = Math.round(h * SESSION_PX_PER_UNIT)
   const scaleFactor = w * 40 / pxWidth
 
-  const MODELS = [
-    { value: 'claude-fable-5',           label: 'Fable 5' },
-    { value: 'claude-opus-4-8',          label: 'Opus 4.8' },
-    { value: 'claude-sonnet-4-6',        label: 'Sonnet 4.6' },
-    { value: 'claude-haiku-4-5-20251001',label: 'Haiku 4.5' },
-  ]
 
   const [messages, setMessages]       = useState([])
   const [streaming, setStreaming]     = useState(false)
   const [thinking, setThinking]       = useState(false)
   const [connected, setConnected]     = useState(false)
   const [error, setError]             = useState(null)
-  const [model, setModel]             = useState('claude-fable-5')
+  const [model, setModel]             = useState(DEFAULT_MODEL)
   const [effort, setEffort]           = useState('normal')
   const [permMode, setPermMode]       = useState('bypassPermissions')
   const [contextTokens, setContextTokens] = useState(null)
@@ -2115,7 +2105,7 @@ function SkillChatMesh({ id, width, height, variant }) {
       .then(data => {
         if (data.error) { setError(data.error); return }
         setConnected(true)
-        if (data.model)  setModel(data.model)
+        if (data.model)  setModel(normalizeModel(data.model))
         if (data.effort) setEffort(data.effort)
         if (data.permissionMode) setPermMode(data.permissionMode)
         if (data[variant.statusField]) setStatus(data[variant.statusField])
@@ -2334,10 +2324,10 @@ function SkillChatMesh({ id, width, height, variant }) {
             }
 
             if (ev.type === 'result' && ev.usage) {
-              const fresh = ev.usage.input_tokens || 0
-              const cached = ev.usage.cache_read_input_tokens || 0
-              const created = ev.usage.cache_creation_input_tokens || 0
-              setContextTokens({ used: fresh + cached + created, window: contextWindowOf(ev), fresh, cached, created, quota: ev.quota || null })
+              // result.usage turdaki tüm isteklerin TOPLAMI — bağlam için sunucunun
+              // son-istek ölçümü (contextUsage) kullanılır (contextUsageOf, utils/quotaFormat).
+              const { used, fresh, cached, created } = contextUsageOf(ev)
+              setContextTokens({ used, window: contextWindowOf(ev), fresh, cached, created, quota: ev.quota || null })
               if (ev.quota?.points) setSessionQuota((q) => q + ev.quota.points)
             }
           } catch {}
@@ -2420,7 +2410,7 @@ function SkillChatMesh({ id, width, height, variant }) {
               onPointerDown={e => e.stopPropagation()}
               style={{ background: '#1a0d2d', border: `1px solid #5a3a8a`, color: ACC, borderRadius: '4px', fontSize: '20px', padding: '2px 6px', cursor: 'pointer', pointerEvents: 'auto', outline: 'none' }}
             >
-              {MODELS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+              <ModelOptions />
             </select>
 
             {/* Efor seçici — VS Code ile aynı 5 seviye + oto (Aşama 10b) */}
