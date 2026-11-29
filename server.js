@@ -19,6 +19,9 @@ import * as Spawn from './server/sessions/spawnProfiles.js';
 import { cliModel, VERIFY_MODEL, PARTIAL_STREAM_TILES } from './server/sessions/spawnProfiles.js';
 import { registerLibraryRoutes } from './server/library.js';
 import * as maGit from './server/maGit.js';
+import * as RoomEnv from './server/roomEnv.js';
+import { ROOMENV_TEMPLATES } from './server/roomEnvTemplates.js';
+import { HOOK_PRESETS } from './src/utils/roomEnv.js';
 import { normalizeTaskGraph, pickWave } from './server/maGraph.js';
 import { sanitizeTimeline, createEmptyTimeline, sanitizeTimelineName, noteToText, itemAssetUrls, TL_LIMITS } from './src/utils/timelineModel.js';
 import { normalizeEffortSetting, isEffortLevel } from './src/utils/effort.js';
@@ -2596,10 +2599,16 @@ class PersistentSession {
     const tile = this.key.split(':')[0]
     // Aşama 2: argv + env (model, MCP profili, partial stream, sys, tool kısıtı,
     // bütçe, izin modu, --resume, efor, cache TTL) spawnProfiles.persistent'te.
+    // Oda proje ortamı: oda tile'ları (roomsession/multiagent) odanın kendi CLAUDE.md /
+    // MCP / skill / hook'larıyla koşar. Ortam her spawn'da diskten taze okunur → ortam
+    // kaydı sonrası respawn (evictRoomSessions) yeni ayarları alır. Kapı (requireRoomEnv)
+    // ortamsız başlatmayı zaten engeller; yine de null ise eski profil.
+    const roomEnv = (tile === 'roomsession' || tile === 'multiagent') ? roomEnvSpawn(roomIdForCwd(this.cwd)) : null
     const { args: a, env: envOverrides } = Spawn.persistent({
       tile, settings: this.settings, sys: this.sys, maxTurns: this.maxTurns,
       tools: this.tools, maxBudgetUsd: this.maxBudgetUsd, sessionId: this.sessionId,
       loopTtl: process.env.FOCUS_ROOM_LOOP_TTL,   // Aşama 3 TTL A/B deney anahtarı (yoksa 5m)
+      roomEnv,
     }, SPAWN_CTX)
 
     // detached: claude kendi süreç grubunun lideri olur → dispose'da grup kill
@@ -3128,8 +3137,66 @@ app.post('/api/bluprint/:mediaId/interrupt',    makeInterruptHandler('bluprint')
 // projesini bu izole klasörde geliştirir. Session geçmişi (JSONL), CLI'ın
 // çalıştığı cwd'ye göre ~/.claude/projects/<cwd-key>/ altına yazılır.
 
+const ROOM_PROJECTS_ROOT = path.join(__dirname, 'room-projects')
 function roomProjectDir(roomId) {
-  return path.join(__dirname, 'room-projects', String(roomId))
+  return path.join(ROOM_PROJECTS_ROOT, String(roomId))
+}
+
+// ─── Oda proje ortamı (server/roomEnv.js) ─────────────────────────────────────
+// Her oda kendi CLAUDE.md / kurallar / hook / MCP / skill setini taşır; düzenleme
+// "Proje Ortamı" tile'ında (roomenv). Oda Projesi ve MultiAgent ortam onaylanmadan
+// başlamaz (kullanıcı kararı 2026-11-29: tam zorunlu).
+const USER_SKILLS_ROOT = path.join(os.homedir(), '.claude', 'skills')
+const PLUGINS_FILE = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
+function readGlobalClaudeCfg() {
+  try { return JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8')) } catch { return {} }
+}
+const roomSkillCatalog = () => RoomEnv.listSkills({ userSkillsRoot: USER_SKILLS_ROOT, pluginsFile: PLUGINS_FILE })
+const roomMcpCatalog = () => RoomEnv.listMcpServers(readGlobalClaudeCfg())
+
+// cwd → oda kimliği: room-projects/<oda>/… ya da görev worktree'si
+// room-projects/.worktrees/<oda>/<görev>/… (bkz. maWorktreeRoot). Oda dışı → null.
+const roomIdForCwd = (cwd) => RoomEnv.roomIdForCwd(ROOM_PROJECTS_ROOT, cwd)
+
+// Spawn için oda ortamı: { mcpArgs, skills, mcp } ya da null (oda yok / ortam hazır değil).
+// MCP anahtarları ~/.claude.json'dan geçici dosyaya (0600) yazılır; odaya asla.
+function roomEnvSpawn(roomId) {
+  if (!roomId) return null
+  const info = RoomEnv.spawnInfo(roomProjectDir(roomId))
+  if (!info) return null
+  const { mcpServers, count } = RoomEnv.buildMcpConfig(info.mcp, readGlobalClaudeCfg())
+  const mcpArgs = ['--strict-mcp-config']
+  if (count) {
+    const p = path.join(os.tmpdir(), `focus-room-roomenv-${String(roomId).replace(/[^\w-]/g, '_')}-mcp.json`)
+    fs.writeFileSync(p, JSON.stringify({ mcpServers }), { mode: 0o600 })
+    mcpArgs.push('--mcp-config', p)
+  }
+  return { mcpArgs, skills: info.skills, mcp: Object.keys(mcpServers) }
+}
+
+// Kapı: ortam hazır değilse 409 + ENV_REQUIRED (istemci kullanıcıyı tile'a yönlendirir).
+function requireRoomEnv(res, roomId) {
+  const st = RoomEnv.envStatus(roomProjectDir(roomId))
+  if (st.ready) return true
+  res.status(409).json({
+    code: 'ENV_REQUIRED', missing: st.missing,
+    error: `Bu odanın proje ortamı kurulmadı: ${st.missing.join('; ')}. R → 🧰 Proje Ortamı tile'ını ekleyip "Kaydet ve onayla" de.`,
+  })
+  return false
+}
+
+// Ortam değişince odanın boştaki oturumlarını kapat: sonraki mesaj --resume ile yeni
+// ayarlarla doğar. Meşgul oturuma dokunulmaz (turu bitince eski ayarla sürer; bir
+// sonraki idle evict'te yenilenir) — dönen sayı arayüzde bildirilir.
+function evictRoomSessions(roomId) {
+  let evicted = 0, busy = 0
+  for (const [key, s] of [...sessionPool.map]) {
+    const tile = key.split(':')[0]
+    if ((tile !== 'roomsession' && tile !== 'multiagent') || roomIdForCwd(s.cwd) !== String(roomId)) continue
+    if (s.busy) { busy++; continue }
+    sessionPool.evict(key); evicted++
+  }
+  return { evicted, busy }
 }
 
 // roomsession geçmişinin (JSONL) bulunduğu ~/.claude/projects/<cwd-key>/ dizini.
@@ -3772,6 +3839,7 @@ app.post('/api/roomchat/export', async (req, res) => {
 // ─── Room Session endpoints (izole proje klasöründe çalışan AI session) ──────
 
 app.post('/api/roomsession', async (req, res) => {
+  if (!requireRoomEnv(res, activeRoomId)) return   // proje ortamı kapısı (tam zorunlu)
   const { tileId, width, height, position, rotation, model, effort, permissionMode, loop } = req.body;
   const id = BigInt(Date.now());
   try {
@@ -3932,6 +4000,7 @@ app.post('/api/roomsession/message', async (req, res) => {
   let media
   try { media = await prisma.media.findUnique({ where: { id: BigInt(mediaId) } }) } catch {}
   if (!media || media.type !== 'roomsession') return res.status(404).json({ error: 'Oda projesi bulunamadı' })
+  if (!requireRoomEnv(res, media.roomId)) return   // proje ortamı kapısı
 
   const settings = parseSessionContent(media.content)
   const dir = roomProjectDir(media.roomId)
@@ -4118,7 +4187,7 @@ function parseVerdict(text) {
 // Doğrulama "dosyalara bak, tek satır JSON döndür" işi — pahalı tile modeliyle
 // koşturmak israf; her yerde haiku'ya sabit (VERIFY_MODEL: spawnProfiles.js).
 async function verifyGoal({ goal, dir, model }) {
-  const prompt = `Sen bir doğrulama ajanısın. Aşağıdaki hedefin ŞU AN karşılanıp karşılanmadığını değerlendir.\n\n## Hedef\n${goal}\n\n## Proje klasörü\n${dir}\nKlasördeki dosyaları oku/incele. node_modules, dist, .git gibi bağımlılık/üretim klasörlerini İNCELEME. Sadece gerçekten doğrulayabildiğini "met:true" say.\n\nSADECE tek satır JSON döndür, başka hiçbir şey yazma:\n{"met": true|false, "reason": "kısa gerekçe", "remaining": ["kalan iş", ...]}`
+  const prompt = `Sen bir doğrulama ajanısın. Aşağıdaki hedefin ŞU AN karşılanıp karşılanmadığını değerlendir.\n\n## Hedef\n${goal}\n\n## Proje klasörü\n${dir}\nKlasördeki dosyaları oku/incele. node_modules, dist, .git gibi bağımlılık/üretim klasörlerini İNCELEME. Sadece gerçekten doğrulayabildiğini "met:true" say.\nKomutla doğrulanabilen kriterleri KOMUTLA doğrula: package.json'da ilgili script varsa (build, test, smoke) zaman aşımıyla çalıştır (ör. \`timeout 180 npm run smoke\`) ve çıkış kodunu kanıt say. Tarayıcı açamazsın; çalışma-zamanı davranışını ancak projedeki böyle bir komut kanıtlayabilir. Paket kurma, dosya değiştirme.\n\nSADECE tek satır JSON döndür, başka hiçbir şey yazma:\n{"met": true|false, "reason": "kısa gerekçe", "remaining": ["kalan iş", ...]}`
   // Doğrulayıcı salt-okur (+ test koşturabilsin diye Bash); argv: spawnProfiles 'verify'.
   const sp = Spawn.oneShot('verify', { model, prompt }, SPAWN_CTX)
   const { text, failed, usage, quota } = await runClaudeCapture(sp.args, { cwd: dir, usageType: sp.usageType, envOverrides: sp.env })
@@ -4219,15 +4288,24 @@ class LoopRunner {
       rec = { ...rec, goal: this.spec.goal, iteration: 0, status: 'running', done: [], remaining: [], currentStep: '', lastCheck: null, history: [], startedAt: new Date().toISOString() }
     }
     // Zaten karşılanmışsa ve hedef aynıysa boş yere iterasyon harcama — sadece durumu bildir.
-    if (rec.status === 'met' && rec.iteration > 0) {
+    const finishEarly = () => {
       this.running = false
       this._emit({ type: 'loop_done', recall: rec })
       if (this.clientSink) { try { this.clientSink.write('data: {"type":"done"}\n\n'); this.clientSink.end() } catch {} }
       this.clientSink = null
-      return
+    }
+    if (rec.status === 'met' && rec.iteration > 0) return finishEarly()
+    rec.maxIterations = this.spec.maxIterations || 8
+    // İterasyon tavanı dolmuşsa döngü hiç dönmez: status'ü 'running'e çekip öyle bırakma
+    // (2026-11-29 yakan top koşusu: 11/11 'maxed' koşuya Başlat → kayıt kalıcı 'running').
+    // Takılı kalmış eski kayıtları da 'maxed'e onarır.
+    if (rec.iteration >= rec.maxIterations) {
+      rec.status = 'maxed'
+      writeRecall(this.roomId, this.mediaId, rec)
+      this._emit({ type: 'error', message: `İterasyon tavanı dolu (${rec.iteration}/${rec.maxIterations}) — hedef karşılanmadı. Devam için mimarla yeniden planla.` })
+      return finishEarly()
     }
     rec.status = 'running'
-    rec.maxIterations = this.spec.maxIterations || 8
     writeRecall(this.roomId, this.mediaId, rec)
     this._emit({ type: 'loop_started', recall: rec })
 
@@ -4345,6 +4423,8 @@ app.post('/api/roomsession/:mediaId/loop/start', async (req, res) => {
   let media
   try { media = await prisma.media.findUnique({ where: { id: BigInt(req.params.mediaId) } }) } catch {}
   if (!media || media.type !== 'roomsession') return res.status(404).json({ error: 'Oda projesi bulunamadı' })
+  // Proje ortamı kapısı (çalışan döngüye yeniden bağlanma serbest).
+  if (!loopPool.get(String(req.params.mediaId))?.running && !requireRoomEnv(res, media.roomId)) return
 
   const settings = parseSessionContent(media.content)
   const spec = settings.loop
@@ -4435,11 +4515,15 @@ const MA_WORKER_BUDGET_USD = 1.5
 
 // .claude/agents/<name>.md profilini oku: frontmatter'dan model, gövde system prompt.
 // Ad, path traversal'a karşı [a-zA-Z0-9_-] ile sınırlanır.
-function readAgentProfile(name) {
+// roomId verilirse ÖNCE odanın profili (room-projects/<oda>/.claude/agents/ — Proje Ortamı
+// tile'ı yazar), yoksa uygulamanın global profili. Aynı ad = oda profili kazanır.
+const roomAgentsDir = (roomId) => path.join(roomProjectDir(roomId), '.claude', 'agents')
+function readAgentProfile(name, roomId = null) {
   const safe = String(name || '').replace(/[^a-zA-Z0-9_-]/g, '')
   if (!safe) return null
-  let raw
-  try { raw = fs.readFileSync(path.join(AGENTS_DIR, `${safe}.md`), 'utf8') } catch { return null }
+  let raw, source = 'global'
+  if (roomId) { try { raw = fs.readFileSync(path.join(roomAgentsDir(roomId), `${safe}.md`), 'utf8'); source = 'oda' } catch {} }
+  if (raw == null) { try { raw = fs.readFileSync(path.join(AGENTS_DIR, `${safe}.md`), 'utf8') } catch { return null } }
   let body = raw, model = null
   const fm = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/)
   if (fm) {
@@ -4448,18 +4532,18 @@ function readAgentProfile(name) {
     if (mm) model = mm[1]
   }
   body = body.trim()
-  return body ? { name: safe, model, body } : null
+  return body ? { name: safe, model, body, source } : null
 }
 
-function listAgentProfiles() {
-  try { return fs.readdirSync(AGENTS_DIR).filter(f => f.endsWith('.md')).map(f => f.slice(0, -3)) }
-  catch { return [] }
+function listAgentProfiles(roomId = null) {
+  const ls = (d) => { try { return fs.readdirSync(d).filter(f => f.endsWith('.md')).map(f => f.slice(0, -3)) } catch { return [] } }
+  return [...new Set([...(roomId ? ls(roomAgentsDir(roomId)) : []), ...ls(AGENTS_DIR)])]
 }
 
-// Manifest'te referans verilen ama diskte olmayan profiller.
-function missingAgentProfiles(manifest) {
+// Manifest'te referans verilen ama diskte (oda ya da global) olmayan profiller.
+function missingAgentProfiles(manifest, roomId = null) {
   const names = [...new Set((manifest?.team || []).map(t => t.agentProfile))]
-  return names.filter(p => !readAgentProfile(p))
+  return names.filter(p => !readAgentProfile(p, roomId))
 }
 
 // Paralellik (görev başına git worktree): aynı anda en fazla bu kadar worker.
@@ -4634,7 +4718,7 @@ class MultiAgentRunner extends LoopRunner {
   async _workerTurn(rec, member, task, iterNo, taskId = null, opts = {}) {
     const manifest = this.spec.manifest
     const cwd = opts.cwd || this.dir
-    const profile = readAgentProfile(member.agentProfile)
+    const profile = readAgentProfile(member.agentProfile, this.roomId)
     if (!profile) throw new Error(`Agent profili eksik: ${member.agentProfile}`)
     const key = `multiagent:${this.mediaId}:${member.role}`
 
@@ -4712,7 +4796,7 @@ class MultiAgentRunner extends LoopRunner {
   // bitmediğini zaten biliyoruz. Yalnız tüm işler + review bittikten sonra gerçek doğrula.
   async _verifyTurn(rec) {
     const pending = (rec.tasks || []).filter(t => t.status === 'pending')
-    const reviewPending = !rec.reviewDone && !!readAgentProfile('code-reviewer')
+    const reviewPending = !rec.reviewDone && !!readAgentProfile('code-reviewer', this.roomId)
     if (pending.length || reviewPending) {
       return { met: false, reason: pending.length ? `${pending.length} görev bekliyor` : 'inceleme bekleniyor', remaining: [], usage: null }
     }
@@ -4723,32 +4807,41 @@ class MultiAgentRunner extends LoopRunner {
     const iterNo = rec.iteration + 1
     this._seedTasks(rec)
 
-    // Bütçe frenleri (maxIterations'tan bağımsız sigortalar):
-    // 1) kümülatif üretim (output) — en pahalı kalem;
+    // Bütçe frenleri (maxIterations'tan bağımsız sigortalar), BU BAŞLATMADAN beri:
+    // 1) üretim (output) — en pahalı kalem;
     // 2) işlenen TOPLAM token — oturum penceresini tüketen asıl büyüklük (plan.md P2-A).
-    if ((rec.usage?.output || 0) >= MA_MAX_OUTPUT_TOKENS) {
-      throw new Error(`Token bütçe freni: üretim ${rec.usage.output.toLocaleString('tr')} token tavanı aştı (${MA_MAX_OUTPUT_TOKENS.toLocaleString('tr')}). Hedefi küçült veya yeni proje başlat.`)
-    }
     const u = rec.usage || {}
-    const totalProcessed = (u.input || 0) + (u.cacheWrite || 0) + (u.cacheRead || 0) + (u.output || 0)
-    if (totalProcessed >= MA_MAX_TOTAL_TOKENS) {
-      throw new Error(`Token bütçe freni: işlenen toplam ${totalProcessed.toLocaleString('tr')} token tavanı aştı (${MA_MAX_TOTAL_TOKENS.toLocaleString('tr')}). Koşu durduruldu — recall korunuyor; hedefi küçültüp devam et.`)
+    const processed = (u.input || 0) + (u.cacheWrite || 0) + (u.cacheRead || 0) + (u.output || 0)
+    if (!this._budgetBase) this._budgetBase = { output: u.output || 0, processed }
+    const outRun = (u.output || 0) - this._budgetBase.output
+    const procRun = processed - this._budgetBase.processed
+    const again = 'Koşu durduruldu — recall korunuyor; Başlat yeni bir bütçe penceresiyle kaldığı yerden devam eder.'
+    if (outRun >= MA_MAX_OUTPUT_TOKENS) {
+      throw new Error(`Token bütçe freni: bu başlatmada üretim ${outRun.toLocaleString('tr')} token tavanı aştı (${MA_MAX_OUTPUT_TOKENS.toLocaleString('tr')}). ${again}`)
+    }
+    if (procRun >= MA_MAX_TOTAL_TOKENS) {
+      throw new Error(`Token bütçe freni: bu başlatmada işlenen ${procRun.toLocaleString('tr')} token tavanı aştı (${MA_MAX_TOTAL_TOKENS.toLocaleString('tr')}; projenin toplamı ${processed.toLocaleString('tr')}). ${again}`)
     }
 
     // Tüm manifest görevleri bittiyse son adım: code-review turu (bir kez, hard-coded).
     // Direct fast-path'te review atlanır (plan.md P0-A: 1 iş turu + 1 verify yeter).
     const pending = rec.tasks.filter(t => t.status === 'pending')
     if (!pending.length && this.spec.manifest.direct && !rec.reviewDone) rec.reviewDone = true
-    if (!pending.length && !rec.reviewDone && readAgentProfile('code-reviewer')) {
+    if (!pending.length && !rec.reviewDone && readAgentProfile('code-reviewer', this.roomId)) {
       rec.reviewDone = true
       rec.activeRole = 'code-reviewer'
       writeRecall(this.roomId, this.mediaId, rec)
       this._emit({ type: 'ma_task', iteration: iterNo, role: 'code-reviewer', task: 'Projeyi hedefe göre gözden geçir, kritik hataları düzelt' })
       // Faz 2 İş 2.4: review rolü full-file Write alamaz — prompt zaten "Edit ile
-      // hedefli düzelt" diyor; tool seviyesinde de kilitle (Write/Bash yok).
+      // hedefli düzelt" diyor; tool seviyesinde de kilitle (Write yok).
+      // Bash (kullanıcı kararı 2026-11-29, yakan top koşusu): Bash'siz inceleyici build/test
+      // çalıştıramıyor, düzeltmesini doğrulayamıyordu ("komut çalıştıramıyorum").
       const summary = await this._workerTurn(rec,
-        { role: 'code-reviewer', agentProfile: 'code-reviewer', model: 'sonnet', tools: 'Read,Glob,Grep,Edit' },
-        `Projeyi hedefe göre gözden geçir: "${this.spec.goal}". Bulduğun kritik hataları doğrudan ama Edit ile hedefli düzelt — dosyaları baştan yazma. Kritik olmayan iyileştirmeleri yalnız kısaca listele, uygulama.${this._reviewDiff(rec)}`, iterNo, 'REVIEW')
+        { role: 'code-reviewer', agentProfile: 'code-reviewer', model: 'sonnet', tools: 'Read,Glob,Grep,Edit,Bash' },
+        `Projeyi hedefe göre gözden geçir: "${this.spec.goal}". Bulduğun kritik hataları doğrudan ama Edit ile hedefli düzelt — dosyaları baştan yazma. Kritik olmayan iyileştirmeleri yalnız kısaca listele, uygulama.\nBash ile projenin kendi kontrol komutlarını çalıştırabilirsin (npm run build, npm test, varsa npm run smoke) — düzeltmeni bunlarla doğrula. Paket kurma (npm install) ve git komutu çalıştırma; sunucu başlattıysan PID ile kapat.${this._reviewDiff(rec)}`, iterNo, 'REVIEW')
+      // İnceleyicinin düzeltmeleri trunk'ta commit'lensin (önceden commit'siz kalıyor,
+      // orkestratör "git diff'i gözden geçir" diye ayrı bir kurtarma görevi açıyordu).
+      if (this.git?.managed) { try { maGit.snapshot(this.dir, 'focus-room: inceleme düzeltmeleri') } catch {} }
       rec.review = (summary || '').slice(0, 1500)
       rec.activeRole = null
       this._emit({ type: 'ma_task_done', iteration: iterNo, role: 'code-reviewer', task: 'review', summary: (summary || '').slice(0, 300) })
@@ -4790,6 +4883,11 @@ class MultiAgentRunner extends LoopRunner {
   // Loop kalıcı bitince (met/maxed) rol oturumlarını kapat — havuzu meşgul etmesinler.
   // 'stopped'ta kapatılmaz: kullanıcı kısa sürede devam ettirebilir (idle timer zaten var).
   async start() {
+    // Bütçe penceresi başlatma başına (kullanıcı kararı 2026-11-29): her Başlat yeni
+    // pencere açar; recall'daki toplam kullanım raporda kalır. Önceden fren recall
+    // TOPLAMINA bakıyordu → tavanı aşmış koşu yeniden başlatılınca anında aynı hatayla
+    // duruyordu (çiçekçi koşusu: görev bitmiş, inceleme/doğrulama hiç yapılamıyordu).
+    if (!this.running) this._budgetBase = null
     // Git izolasyonu: direct fast-path'te gerek yok (tek görev, review yok). Kurulamazsa
     // (git yok / kullanıcının kendi deposu) koşu eski sıralı davranışla sürer.
     if (!this.running && !this.spec.manifest.direct) {
@@ -4936,6 +5034,7 @@ class MultiAgentRunner extends LoopRunner {
 
 // MultiAgent tile oluştur — content: { model, effort, permissionMode, idea, status }
 app.post('/api/multiagent', async (req, res) => {
+  if (!requireRoomEnv(res, activeRoomId)) return   // proje ortamı kapısı (tam zorunlu)
   const { tileId, width, height, position, rotation, model, effort, permissionMode, idea } = req.body
   const id = BigInt(Date.now())
   try {
@@ -4970,12 +5069,170 @@ app.post('/api/multiagent', async (req, res) => {
   }
 })
 
+// ─── Proje Ortamı tile'ı (roomenv) ────────────────────────────────────────────
+// Oda başına tek tile; ortamın kendisi diskte (room-projects/<oda>/, server/roomEnv.js).
+// Tile silinse de ortam kalır — yeniden eklenen tile aynı ayarları gösterir.
+app.post('/api/roomenv', async (req, res) => {
+  const { tileId, width, height, position, rotation } = req.body
+  try {
+    const existing = await prisma.media.findFirst({ where: { roomId: activeRoomId, type: 'roomenv' } })
+    if (existing) return res.status(409).json({ error: 'Bu odada zaten bir Proje Ortamı tile\'ı var — onu kullan.' })
+    const pos = JSON.parse(position)
+    const rot = JSON.parse(rotation)
+    const media = await prisma.media.create({
+      data: {
+        id: BigInt(Date.now()),
+        roomId: activeRoomId,
+        tileId: String(tileId),
+        type: 'roomenv',
+        width: parseFloat(width) || 20,
+        height: parseFloat(height) || 5,
+        posX: parseFloat(pos[0]) || 0,
+        posY: parseFloat(pos[1]) || 0,
+        posZ: parseFloat(pos[2]) || 0,
+        rotX: parseFloat(rot[0]) || 0,
+        rotY: parseFloat(rot[1]) || 0,
+        rotZ: parseFloat(rot[2]) || 0,
+        rotOrder: String(rot[3] || 'XYZ'),
+        content: '{}',
+      },
+    })
+    try { fs.mkdirSync(roomProjectDir(activeRoomId), { recursive: true }) } catch {}
+    res.json(serializeMedia(media))
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
+// Aktif odanın (ya da ?roomId) ortam durumu — R modalı ve oda tile'ları için.
+app.get('/api/roomenv-status', async (req, res) => {
+  const roomId = String(req.query.roomId || activeRoomId)
+  const st = RoomEnv.envStatus(roomProjectDir(roomId))
+  let hasTile = false
+  try { hasTile = !!(await prisma.media.findFirst({ where: { roomId, type: 'roomenv' } })) } catch {}
+  res.json({ roomId, ...st, hasTile })
+})
+
+// Tile içeriği: { idea } taslağı (kaydedilen ortam diskte; bu yalnız yazılmakta olan fikir).
+function roomEnvTileContent(media) {
+  try { const o = JSON.parse(media.content || '{}'); return o && typeof o === 'object' ? o : {} } catch { return {} }
+}
+
+async function findRoomEnvMedia(mediaId) {
+  try {
+    const m = await prisma.media.findUnique({ where: { id: BigInt(mediaId) } })
+    return m && m.type === 'roomenv' ? m : null
+  } catch { return null }
+}
+
+app.get('/api/roomenv/:mediaId', async (req, res) => {
+  const media = await findRoomEnvMedia(req.params.mediaId)
+  if (!media) return res.status(404).json({ error: 'Proje Ortamı tile\'ı bulunamadı' })
+  const dir = roomProjectDir(media.roomId)
+  // Katalogta kaynak yolu (src) istemciye gitmez; MCP'de yalnız ad + tür.
+  const skills = roomSkillCatalog().map(({ id, name, source, description, dir: d }) => ({ id, name, source, description, dir: d }))
+  let globalMd = ''
+  try { globalMd = fs.readFileSync(path.join(os.homedir(), '.claude', 'CLAUDE.md'), 'utf8') } catch {}
+  res.json({
+    roomId: media.roomId,
+    env: { ...RoomEnv.readEnv(dir), idea: RoomEnv.readEnv(dir).idea || roomEnvTileContent(media).idea || '' },
+    catalog: { skills, mcp: roomMcpCatalog() },
+    templates: [
+      ...ROOMENV_TEMPLATES.map(({ id, title, summary, content }) => ({ id, title, summary, content })),
+      ...(globalMd ? [{ id: 'global', title: 'Global talimatlarım', summary: '~/.claude/CLAUDE.md', content: globalMd }] : []),
+    ],
+  })
+})
+
+// Uygulamanın global ajan profilleri (ad + frontmatter description) — önerici bunları
+// bilir ki aynı işi gören rolü yeniden yazmasın. Mimar profili ekip rolü değildir.
+function globalAgentCatalog() {
+  return listAgentProfiles().filter(n => n !== 'project-architect').map(name => {
+    let description = ''
+    try {
+      const raw = fs.readFileSync(path.join(AGENTS_DIR, `${name}.md`), 'utf8')
+      const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)
+      const d = m && /^description:\s*(.+)$/m.exec(m[1])
+      if (d) description = d[1].replace(/^["']|["']$/g, '').trim().slice(0, 160)
+    } catch {}
+    return { name, description }
+  })
+}
+
+// Önerici ajan: fikir → ortam önerisi (KAYDETMEZ; tile alanlarına dolar, kullanıcı onaylar).
+// mode 'reassess': mevcut ortam + projenin şimdiki hâli → güncellenmiş öneri.
+// Fikir taslak olarak tile içeriğine yazılır (sayfa yenilenince kaybolmasın).
+const roomEnvProposing = new Set()
+app.post('/api/roomenv/:mediaId/propose', async (req, res) => {
+  const media = await findRoomEnvMedia(req.params.mediaId)
+  if (!media) return res.status(404).json({ error: 'Proje Ortamı tile\'ı bulunamadı' })
+  const mode = req.body?.mode === 'reassess' ? 'reassess' : 'new'
+  const dir = roomProjectDir(media.roomId)
+  const current = mode === 'reassess' ? RoomEnv.readEnv(dir) : null
+  if (mode === 'reassess' && !current.confirmedAt) return res.status(400).json({ error: 'Yeniden değerlendirme için önce ortamı kaydet.' })
+  const idea = String(req.body?.idea || current?.idea || '').trim()
+  if (mode === 'new' && idea.length < 10) return res.status(400).json({ error: 'Proje fikrini birkaç cümleyle yaz.' })
+  if (idea.length > 20000) return res.status(400).json({ error: 'Fikir metni çok uzun.' })
+  const key = String(media.id)
+  if (roomEnvProposing.has(key)) return res.status(409).json({ error: 'Öneri zaten hazırlanıyor.' })
+  roomEnvProposing.add(key)
+  try {
+    if (idea) {
+      prisma.media.update({ where: { id: media.id }, data: { content: JSON.stringify({ ...roomEnvTileContent(media), idea }) } })
+        .catch(err => console.error('[roomenv] fikir taslağı kaydedilemedi:', err.message))
+    }
+    const catalogs = { templates: ROOMENV_TEMPLATES, skillCatalog: roomSkillCatalog(), mcpCatalog: roomMcpCatalog(), hookPresets: HOOK_PRESETS }
+    const prompt = RoomEnv.buildProposePrompt({
+      idea, ...catalogs, globalAgents: globalAgentCatalog(), mode, current,
+      project: mode === 'reassess' ? RoomEnv.projectSnapshot(dir) : null,
+    })
+    const model = ['sonnet', 'opus'].includes(req.body?.model) ? req.body.model : 'sonnet'
+    const sp = Spawn.oneShot('roomenv-propose', { model, systemPrompt: RoomEnv.PROPOSE_SYSTEM, prompt }, SPAWN_CTX)
+    // Nötr cwd: oda klasöründe koşsa odanın mevcut CLAUDE.md'si (ve ortam yoksa
+    // uygulamanın kendi CLAUDE.md'si) bağlama girerdi.
+    const { text, failed, quota } = await runClaudeCapture(sp.args, { cwd: os.tmpdir(), usageType: sp.usageType, envOverrides: sp.env })
+    if (failed && !text) return res.status(502).json({ error: `Öneri alınamadı: ${failed}` })
+    const proposal = RoomEnv.parseProposal(text, catalogs)
+    if (!proposal) return res.status(502).json({ error: 'Ajan geçerli bir öneri üretemedi — fikri biraz netleştirip tekrar dene.' })
+    console.error(`[roomenv] öneri (${mode}) oda=${media.roomId} model=${model} şablon=${proposal.template} ajanlar=[${proposal.agents.map(a => a.name)}] mcp=[${proposal.mcp}] skills=[${proposal.skills}] düşen=${proposal.dropped.length}`)
+    res.json({ proposal, model, mode, quotaPoints: quota?.points ?? null })
+  } catch (err) {
+    console.error('[roomenv] öneri hatası:', err)
+    res.status(500).json({ error: err.message })
+  } finally {
+    roomEnvProposing.delete(key)
+  }
+})
+
+app.put('/api/roomenv/:mediaId', async (req, res) => {
+  const media = await findRoomEnvMedia(req.params.mediaId)
+  if (!media) return res.status(404).json({ error: 'Proje Ortamı tile\'ı bulunamadı' })
+  const dir = roomProjectDir(media.roomId)
+  const skillCatalog = roomSkillCatalog()
+  const v = RoomEnv.validatePayload(req.body || {}, { skillCatalog, mcpCatalog: roomMcpCatalog() })
+  if (!v.ok) return res.status(400).json({ error: v.errors.join(' · '), errors: v.errors })
+  try {
+    // Oda klasörü kendi git deposu olmalı: aksi halde Claude Code proje skill/agent'larını
+    // depo köküne (uygulamanın kendi .claude/'ına) kadar arar ve onları da yükler.
+    const git = maGit.ensureRepo(dir)
+    const { changed } = RoomEnv.writeEnv(dir, v, { skillCatalog, containerDir: ROOM_PROJECTS_ROOT })
+    if (git.managed) maGit.snapshot(dir, 'focus-room: proje ortamı güncellendi')
+    const sessions = changed ? evictRoomSessions(media.roomId) : { evicted: 0, busy: 0 }
+    console.error(`[roomenv] oda=${media.roomId} kaydedildi changed=${changed} mcp=[${v.mcp}] skills=${v.skills.length} evicted=${sessions.evicted} busy=${sessions.busy}`)
+    res.json({ env: RoomEnv.readEnv(dir), changed, sessions, managedRepo: !!git.managed })
+  } catch (err) {
+    console.error('[roomenv] yazma hatası:', err)
+    res.status(500).json({ error: err.message })
+  }
+})
+
 // Architect fazı (SSE, tek atış): fikri analiz eder, manifest üretir, tile'a kaydeder.
 // Akışta assistant olayları (mimarın düşünüşü) + sonda architect_done { manifest }.
 app.post('/api/multiagent/:mediaId/architect', async (req, res) => {
   let media
   try { media = await prisma.media.findUnique({ where: { id: BigInt(req.params.mediaId) } }) } catch {}
   if (!media || media.type !== 'multiagent') return res.status(404).json({ error: 'MultiAgent tile bulunamadı' })
+  if (!requireRoomEnv(res, media.roomId)) return   // proje ortamı kapısı
 
   const settings = parseSessionContent(media.content)
   const idea = String(req.body?.idea || settings.idea || '').trim()
@@ -4993,7 +5250,7 @@ app.post('/api/multiagent/:mediaId/architect', async (req, res) => {
       } catch (err) { return res.status(500).json({ error: err.message }) }
       setSSEHeaders(res)
       res.write(sseLine({ type: 'assistant', message: { content: [{ type: 'text', text: 'Basit iş tespit edildi — mimar atlandı: tek rol, tek görevlik hızlı plan kuruldu (token tasarrufu).' }] } }))
-      res.write(sseLine({ type: 'architect_done', manifest, missingProfiles: missingAgentProfiles(manifest), direct: true }))
+      res.write(sseLine({ type: 'architect_done', manifest, missingProfiles: missingAgentProfiles(manifest, media.roomId), direct: true }))
       res.write('data: {"type":"done"}\n\n')
       return res.end()
     }
@@ -5013,11 +5270,15 @@ app.post('/api/multiagent/:mediaId/architect', async (req, res) => {
     })
   } catch {}
 
-  const workers = listAgentProfiles().filter(n => n !== 'project-architect')
+  const workers = listAgentProfiles(media.roomId).filter(n => n !== 'project-architect')
   // Paralel format eki (profil dosyası .claude/ altında gitignore'da — format sözleşmesi
   // burada, kodla birlikte versiyonlanır). Eski string görev formatı da kabul edilir.
   const parallelSpec = `PARALEL FORMAT EKİ — "tasks" elemanlarını string yerine nesne olarak yaz:\n{"id": "FE-01", "text": "somut görev", "dependsOn": ["BE-01"], "owns": ["public/index.html"]}\n- id: kısa, benzersiz kod (ROL-NN).\n- dependsOn: bu görev başlamadan BİTMİŞ olması gereken görev id'leri. Gerçek bağımlılık yoksa [] yaz — bağımsız görevler ayrı git worktree'lerinde AYNI ANDA koşar.\n- owns: görevin oluşturacağı/değiştireceği dosyalar. Aynı anda koşabilecek iki görev ortak dosya paylaşmasın.\n- Proje iskeleti, package.json, paket kurulumu ve ortak yapılandırma TEK bir ilk görevde olsun; onlara ihtiyaç duyan her görev bu göreve dependsOn versin (paralel görevler paket kuramaz).`
-  const prompt = `Proje fikri:\n${idea}\n\nKurulu agent profilleri (agentProfile alanında SADECE bunları kullan):\n${workers.map(w => `- ${w}`).join('\n')}\n\n${parallelSpec}\n\nSistem yönergendeki formatta (yukarıdaki görev nesnesi ekiyle) SADECE JSON manifest üret. Bana soru sorma, onay bekleme.`
+  // Doğrulanabilir hedef (2026-11-29, yakan top koşusu): mimar "sayfada oyuncu zıplıyor"
+  // gibi tarayıcı gerektiren kriter yazınca doğrulayıcı (dosya + kısa Bash, tarayıcısız)
+  // hiç "met" diyemiyor, döngü kurtarma görevleriyle maxIterations'a kadar dönüyordu.
+  const verifySpec = `DOĞRULANABİLİR HEDEF KURALI — "goal"u bağımsız bir doğrulayıcı denetler: dosyaları okuyabilir ve kısa kabuk komutları çalıştırabilir (npm run build, npm test, npm run smoke…), ama tarayıcı AÇAMAZ, ekran göremez, oyun oynayamaz.\n- Her kriter bir dosyanın varlığı/içeriği ya da bir komutun çıkış koduyla kanıtlanabilsin.\n- Çalışma-zamanı davranışı (sayfa açılıyor, oyuncu zıplıyor, kazandın ekranı çıkıyor) önemliyse: bunu otomatik sınayan bir komutu projeye ekleyen görev yaz (ör. package.json'da "smoke" script'i — sunucuyu başlatır, headless tarayıcı ya da node ile davranışı kontrol eder, başarıda 0, hatada sıfırdan farklı kodla çıkar, kendi başlattığı süreçleri kapatır) ve kriteri "npm run smoke 0 ile çıkıyor" biçiminde yaz.\n- "Görünüyor", "akıcı", "güzel" gibi göz isteyen ifadeleri kriter yapma.`
+  const prompt = `Proje fikri:\n${idea}\n\nKurulu agent profilleri (agentProfile alanında SADECE bunları kullan):\n${workers.map(w => `- ${w}`).join('\n')}\n\n${parallelSpec}\n\n${verifySpec}\n\nSistem yönergendeki formatta (yukarıdaki görev nesnesi ekiyle) SADECE JSON manifest üret. Bana soru sorma, onay bekleme.`
 
   // Mimar yalnız okur + JSON üretir; argv: spawnProfiles 'architect'.
   const sp = Spawn.oneShot('architect', { model: profile.model, systemPrompt: profile.body, prompt }, SPAWN_CTX)
@@ -5033,7 +5294,7 @@ app.post('/api/multiagent/:mediaId/architect', async (req, res) => {
         return
       }
       // onEvent, forward+kapanıştan ÖNCE çağrılır → architect_done "done" sentinel'inden önce yazılır.
-      try { res.write(sseLine({ type: 'architect_done', manifest, missingProfiles: missingAgentProfiles(manifest) })) } catch {}
+      try { res.write(sseLine({ type: 'architect_done', manifest, missingProfiles: missingAgentProfiles(manifest, media.roomId) })) } catch {}
       prisma.media.update({
         where: { id: BigInt(req.params.mediaId) },
         data: { content: formatSessionContent({ ...settings, idea, status: 'planned', manifest }) },
@@ -5047,6 +5308,8 @@ app.post('/api/multiagent/:mediaId/loop/start', async (req, res) => {
   let media
   try { media = await prisma.media.findUnique({ where: { id: BigInt(req.params.mediaId) } }) } catch {}
   if (!media || media.type !== 'multiagent') return res.status(404).json({ error: 'MultiAgent tile bulunamadı' })
+  // Proje ortamı kapısı (çalışan döngüye yeniden bağlanma serbest).
+  if (!loopPool.get(String(req.params.mediaId))?.running && !requireRoomEnv(res, media.roomId)) return
 
   const settings = parseSessionContent(media.content)
   const manifest = settings.manifest
@@ -5054,7 +5317,7 @@ app.post('/api/multiagent/:mediaId/loop/start', async (req, res) => {
     return res.status(400).json({ error: 'Önce mimar ile ekip kur (manifest yok).' })
   }
   // Runtime'da profil kurulumu YOK — eksikse temiz hata (Claude spawn edilmeden).
-  const missing = missingAgentProfiles(manifest)
+  const missing = missingAgentProfiles(manifest, media.roomId)
   if (missing.length) {
     return res.status(400).json({ error: `Eksik agent profilleri: ${missing.join(', ')} — .claude/agents/ altına ekle.` })
   }
@@ -5107,7 +5370,7 @@ app.get('/api/multiagent/:mediaId/loop/status', async (req, res) => {
     idea: settings.idea || '',
     status: settings.status || 'draft',
     manifest,
-    missingProfiles: manifest ? missingAgentProfiles(manifest) : [],
+    missingProfiles: manifest ? missingAgentProfiles(manifest, media.roomId) : [],
     recall: recall || null,
     running: !!(runner && runner.running),
   })

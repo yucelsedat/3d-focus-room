@@ -29,6 +29,9 @@ const ROOT = path.resolve(__dirname, '..')
 
 // ── Senaryolar: scripts/bench-scenarios.mjs (bench/scenarios.md ile birebir) ──
 import { SCENARIOS, chatPromptsOf } from './bench-scenarios.mjs'
+import os from 'node:os'
+import * as RoomEnv from '../server/roomEnv.js'
+import * as maGit from '../server/maGit.js'
 
 // ── CLI argümanları ───────────────────────────────────────────────────────────
 function arg(name, def = null) {
@@ -41,11 +44,17 @@ const BASE = arg('base', `http://localhost:${process.env.PORT || 5001}`)
 const KEEP = process.argv.includes('--keep')
 // Aşama 6: roomsession tile modeli (ör. --model sonnet). Yoksa sunucu varsayılanı.
 const TILE_MODEL = arg('model')
+// Oda proje ortamı (kapı: ortamsız oda tile'ı başlamaz). Varsayılan en yalın ortam:
+// kısa CLAUDE.md, MCP yok, skill yok. --env-mcp context7,exa · --env-skills user:recall,…
+// · --env-claude-md <dosya>. Seçim sonuç JSON'una (roomEnv) yazılır.
+const ENV_MCP = (arg('env-mcp') || '').split(',').map(s => s.trim()).filter(Boolean)
+const ENV_SKILLS = (arg('env-skills') || '').split(',').map(s => s.trim()).filter(Boolean)
+const ENV_CLAUDE_MD = arg('env-claude-md')
 
 // --check-only <klasör>: yalnız deterministik API kontrolü (model/sunucu gerekmez).
 const CHECK_ONLY = arg('check-only')
 if (!CHECK_ONLY && (!scenarioName || !SCENARIOS[scenarioName] || !label)) {
-  console.error(`Kullanım: node scripts/bench.mjs --scenario <${Object.keys(SCENARIOS).join('|')}> --label <etiket> [--base URL] [--keep]`)
+  console.error(`Kullanım: node scripts/bench.mjs --scenario <${Object.keys(SCENARIOS).join('|')}> --label <etiket> [--base URL] [--keep] [--env-mcp a,b] [--env-skills id,…] [--env-claude-md dosya]`)
   process.exit(1)
 }
 const scenario = SCENARIOS[scenarioName] || {}
@@ -196,6 +205,26 @@ function cleanBenchProjectDir(roomId) {
   // multiagent görev worktree'leri proje klasörünün dışında tutulur
   try { fs.rmSync(path.join(ROOT, 'room-projects', '.worktrees', String(roomId)), { recursive: true, force: true }) } catch {}
   fs.mkdirSync(dir, { recursive: true })
+}
+
+// Bench odasına proje ortamını sunucunun kullandığı modülle doğrudan diske yaz
+// (tile gerekmez; sunucu ortamı her kapı/spawn'da diskten okur). Oda kendi git
+// deposu olur — gerçek akıştaki (PUT /api/roomenv) gibi.
+function provisionBenchEnv(roomId) {
+  const dir = path.join(ROOT, 'room-projects', String(roomId))
+  const skillCatalog = RoomEnv.listSkills({
+    userSkillsRoot: path.join(os.homedir(), '.claude', 'skills'),
+    pluginsFile: path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json'),
+  })
+  let globalCfg = {}
+  try { globalCfg = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8')) } catch {}
+  const claudeMd = ENV_CLAUDE_MD ? fs.readFileSync(ENV_CLAUDE_MD, 'utf8') : '# Bench odası\nÇalışma klasörü bu proje; dışına çıkma.\n'
+  const v = RoomEnv.validatePayload({ claudeMd, mcp: ENV_MCP, skills: ENV_SKILLS, rules: [] },
+    { skillCatalog, mcpCatalog: RoomEnv.listMcpServers(globalCfg) })
+  if (!v.ok) throw new Error(`Bench oda ortamı geçersiz: ${v.errors.join('; ')}`)
+  maGit.ensureRepo(dir)
+  RoomEnv.writeEnv(dir, v, { skillCatalog, containerDir: path.join(ROOT, 'room-projects') })
+  return { mcp: v.mcp, skills: v.skills, claudeMdBytes: Buffer.byteLength(claudeMd) }
 }
 
 // ── Tile oluşturma ortak gövdesi ──────────────────────────────────────────────
@@ -465,6 +494,8 @@ async function main() {
   const { bench, prevActive } = await ensureBenchRoom()
   console.log(`[bench] oda: ${bench.id} (önceki aktif: ${prevActive ? prevActive.id : 'yok'})`)
   cleanBenchProjectDir(bench.id)
+  const roomEnv = provisionBenchEnv(bench.id)
+  console.log(`[bench] oda ortamı: mcp=[${roomEnv.mcp}] skills=[${roomEnv.skills}] claudeMd=${roomEnv.claudeMdBytes}B`)
 
   const before = await usageSnapshot()
   const startedAt = new Date()
@@ -493,6 +524,7 @@ async function main() {
   const delta = usageDelta(before, after)
   const out = {
     scenario: scenarioName,
+    roomEnv,
     label,
     note: scenario.note,
     startedAt: startedAt.toISOString(),

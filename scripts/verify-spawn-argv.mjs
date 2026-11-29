@@ -172,8 +172,10 @@ for (const name of Object.keys(LEGACY)) {
     }
   })
 }
-test('oneShot: tüm eski profiller kapsanıyor, fazlası yok', () => {
-  assert.deepEqual(Object.keys(S.ONESHOT).sort(), Object.keys(LEGACY).sort())
+// Aşama 2'den SONRA eklenen profiller (eski inline karşılığı yok; kendi testleri var).
+const ADDED_AFTER = ['roomenv-propose']   // scripts/verify-roomenv.mjs
+test('oneShot: tüm eski profiller kapsanıyor, fazlası yalnız bilinen eklemeler', () => {
+  assert.deepEqual(Object.keys(S.ONESHOT).filter(k => !ADDED_AFTER.includes(k)).sort(), Object.keys(LEGACY).sort())
 })
 test('oneShot: bilinmeyen profil hata verir', () => {
   assert.throws(() => S.oneShot('yok', {}, ctx), /Bilinmeyen spawn profili/)
