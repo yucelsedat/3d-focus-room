@@ -273,7 +273,7 @@ export function MainMenu() {
                   ['Shift', 'Aşağı in (basılı tut)'],
                   ['Space ×2', 'Hızlı düşüş'],
                   ['E', "Tile'a medya ekle / düzenle"],
-                  ['R', "Tile'a ajan ekle (Session, Proje, Ekip…)"],
+                  ['R', "Tile'a ajan ekle (Session, Proje, Ekip, Slayt…)"],
                   ['T', 'Kapı aç/kapat · Zemin değiştir'],
                   ['F', "Baktığın zemin tile'ına ışınlan"],
                   ['B', 'Elindeki defteri aç (Esc ile kapat)'],

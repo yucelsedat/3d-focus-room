@@ -67,7 +67,7 @@ Once the environment boots up, your application will be available at [http://loc
 | Key / Input | Action |
 |---|---|
 | `E` | Open Media Editor for the hovered wall / floor tile |
-| `R` | Open Agents modal for the hovered tile (Session, RoomChat, RoomProject, ProjectView, Blueprint, MultiAgent) |
+| `R` | Open Agents modal for the hovered tile (Session, RoomChat, RoomProject, ProjectView, Blueprint, MultiAgent, Slide) |
 | `T` | Open Room Settings (doors, floor texture) |
 | `Q` | Open / close main menu |
 | `Esc` | Release pointer lock · close any open modal |

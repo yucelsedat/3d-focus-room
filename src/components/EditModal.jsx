@@ -129,13 +129,13 @@ export function EditModal() {
     { id: 'header',      kind: 'media',  label: '🔤 Başlık',      size: [4, 1] },
     { id: 'sticky',      kind: 'media',  label: '🗒 Sticky Not',  size: [4, 4] },
     { id: 'defter',      kind: 'media',  label: '📒 Defter',      size: [DEFTER_W, DEFTER_H] },
-    { id: 'slide',       kind: 'media',  label: '🎯 Slayt',       size: [8.89, 5] },
     { id: 'session',     kind: 'agents', label: '🤖 Session',     size: [6, 4] },
     { id: 'roomchat',    kind: 'agents', label: '🧠 RoomChat',    size: [6, 4] },
     { id: 'roomsession', kind: 'agents', label: '🏗 RoomProject', size: [6, 4] },
     { id: 'projectview', kind: 'agents', label: '🖥 ProjectView', size: [3, 1] },
     { id: 'bluprint',    kind: 'agents', label: '📐 Blueprint',   size: [6, 4] },
     { id: 'multiagent',  kind: 'agents', label: '🤝 MultiAgent',  size: [6, 4] },
+    { id: 'slide',       kind: 'agents', label: '🎯 Slayt',       size: [8.89, 5] },
   ]
   const AGENT_TYPES = new Set(TABS.filter(t => t.kind === 'agents').map(t => t.id))
   const kind = loopEditMode ? 'agents' : modalKind
