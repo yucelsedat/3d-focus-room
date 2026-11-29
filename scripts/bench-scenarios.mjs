@@ -9,6 +9,14 @@ export const SCENARIOS = {
     idea: 'tek sayfa HTML cafe sitesi, şık',
     note: 'multiagent tile — routing "direct"e düşmeli (mimar atlanır)',
   },
+  // MultiAgent paralellik (worktree izolasyonu) A/B: aynı manifest, FOCUS_ROOM_MA_PARALLEL=1 vs 2.
+  // Fikir bilinçli olarak bağımsız iki alana bölünebilir (backend API ↔ statik frontend).
+  // Kalite: checkTodoApi (GET/POST/PUT/DELETE /todos) + public/index.html varlığı.
+  'team-todo': {
+    tileType: 'multiagent',
+    idea: 'Express backend ile todo uygulaması: server.js içinde GET /todos, POST /todos, PUT /todos/:id, DELETE /todos/:id (veri bellekte; PORT env değişkenine uy, varsayılan 3000) ve public/ klasöründe todo listesini gösteren, ekleyen ve silen vanilla JS arayüz (index.html + app.js + style.css, Express static ile sunulur). node test.js API uçlarını sınasın.',
+    note: 'multiagent tile — team yolu (mimar), paralel dalga ölçümü',
+  },
   'roomsession-crud': {
     tileType: 'roomsession',
     goal: 'Express + SQLite todo API: GET /todos, POST /todos, PUT /todos/:id, DELETE /todos/:id endpointleri çalışıyor; package.json ve server.js mevcut; sunucu hatasız başlıyor.',

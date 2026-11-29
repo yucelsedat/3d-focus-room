@@ -435,6 +435,11 @@ en az %35 daha az `quotaPoints` ile bitiriyor.
 
 ### Aşama 7 — MultiAgent v2
 
+> **Durum (2026-11-29, branch `multiagent-sistem-iyileştirme`):** madde 1 (görev başına
+> worktree + paralel dalga, `MA_MAX_PARALLEL=2`) ve madde 2 (diff'li review) uygulandı.
+> Ölçüm [bench/ASAMA7.md](bench/ASAMA7.md): süre −%29, token aynı bantta, kalite 4/4.
+> Madde 3-4 açık.
+
 1. **Görev başına git worktree:** roller birbirinin dosyasına basmasın. Bağımsız
    görevler paralel çalışsın (`MAX_ACTIVE_LOOPS` ve `PERSIST_HARD_MAX` sınırları
    içinde).

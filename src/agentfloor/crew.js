@@ -5,6 +5,9 @@
 // Sunucu protokolü DEĞİŞMEDİ: girdi, tile'ın zaten aldığı olaylardır —
 //   architect_done · ma_orchestrating · ma_task · assistant(tool_use/text) ·
 //   ma_task_done · loop_verifying · loop_iteration · loop_done · error
+// Paralel dalga (worktree izolasyonu): aynı anda birden çok rol çalışabilir —
+//   assistant olayları `maRole` taşır (hangi worker'dan geldiği), ma_task_conflict
+//   birleştirme çakışmasını bildirir, recall.activeRoles eşzamanlı rolleri listeler.
 // Ek olarak tile iki yerel olay üretir: crew_sync (mount/status) ve architect_start.
 //
 // Fikir: develop212/agent-floor (MIT) — durum kümesi ve "kâğıt uçak" mesajlaşması
@@ -131,10 +134,14 @@ export function crewReducer(state, ev) {
       if (rec?.status === 'met') s = setAll(s, () => ({ status: 'done' }))
       else if (rec?.status === 'error') s = upsert(s, LEAD_ID, { status: 'error', activity: clip(rec.lastError || 'Koşu hatayla durdu') })
       else if (rec?.status === 'maxed') s = upsert(s, LEAD_ID, { status: 'waiting', activity: 'İterasyon tavanı doldu — senin kararın bekleniyor' })
-      if (ev.running && rec?.activeRole) {
-        s = ensureRole(s, rec.activeRole, true)
-        s = upsert(s, roleId(rec.activeRole), { status: 'working', activity: clip(rec.currentStep || '') })
-        s = { ...s, activeId: roleId(rec.activeRole) }
+      const active = rec?.activeRoles?.length ? rec.activeRoles : (rec?.activeRole ? [rec.activeRole] : [])
+      if (ev.running && active.length) {
+        for (const role of active) {
+          s = ensureRole(s, role, true)
+          const t = tasks.find(x => x.role === role && x.status === 'pending')
+          s = upsert(s, roleId(role), { status: 'working', activity: clip(active.length > 1 ? t?.task : rec.currentStep || '') })
+        }
+        s = { ...s, activeId: roleId(active[active.length - 1]) }
       }
       return { ...s, board: clip(ev.manifest.goal, 200) }
     }
@@ -180,7 +187,9 @@ export function crewReducer(state, ev) {
     }
 
     case 'assistant': {
-      const id = state.activeId || (state.phase === 'verifying' ? VERIFIER_ID : null)
+      // Paralel worker olayı kendi rolünü taşır; yoksa tek aktif worker / denetçi.
+      const id = (ev.maRole && state.agents[roleId(ev.maRole)] ? roleId(ev.maRole) : null)
+        || state.activeId || (state.phase === 'verifying' ? VERIFIER_ID : null)
       if (!id || !state.agents[id]) return state
       const blocks = ev.message?.content || []
       const tools = blocks.filter(b => b?.type === 'tool_use')
@@ -199,6 +208,14 @@ export function crewReducer(state, ev) {
       let s = upsert(state, id, { status: 'done', tool: '', activity: clip(ev.summary || 'Görev tamamlandı') })
       s = plane(s, id, LEAD_ID, ev.summary || 'tamam')
       if (ev.role === REVIEWER_ROLE) s = leave(s, id)
+      return { ...s, activeId: s.activeId === id ? null : s.activeId }
+    }
+
+    case 'ma_task_conflict': {
+      if (!ev.role) return state
+      const id = roleId(ev.role)
+      const files = (ev.files || []).slice(0, 3).join(', ')
+      const s = upsert(state, id, { status: 'waiting', tool: '', activity: clip(`Birleştirmede çakışma: ${files} — çözülecek`) })
       return { ...s, activeId: s.activeId === id ? null : s.activeId }
     }
 

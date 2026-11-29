@@ -50,7 +50,8 @@ export default function MultiAgentTile({ id, width, height }) {
   const [recall, setRecall] = useState(null)
   const [running, setRunning] = useState(false)
   const [phase, setPhase] = useState(null)          // 'architecting'|'orchestrating'|'working'|'verifying'
-  const [activeTask, setActiveTask] = useState(null) // { role, task }
+  // Çalışan görevler — paralel dalgada (worktree izolasyonu) birden fazla olabilir.
+  const [activeTasks, setActiveTasks] = useState([]) // [{ role, task, taskId, conflict }]
   const [liveText, setLiveText] = useState('')       // son assistant metninin kuyruğu
   const [error, setError] = useState(null)
   const [replan, setReplan] = useState(false)        // planned/done'dan draft'a dönüş
@@ -89,7 +90,9 @@ export default function MultiAgentTile({ id, width, height }) {
   const grabAssistantText = (ev) => {
     if (ev.type !== 'assistant') return
     const t = (ev.message?.content || []).filter(b => b.type === 'text').map(b => b.text).join(' ').trim()
-    if (t) setLiveText(t.length > 220 ? '…' + t.slice(-220) : t)
+    if (!t) return
+    const tail = t.length > 220 ? '…' + t.slice(-220) : t
+    setLiveText(ev.maRole ? `[${ev.maRole}] ${tail}` : tail)
   }
 
   const refreshStatus = () => fetch(`/api/multiagent/${id}/loop/status`)
@@ -200,11 +203,18 @@ export default function MultiAgentTile({ id, width, height }) {
         grabAssistantText(ev)
         toCrew(ev)
         if (ev.recall) setRecall(ev.recall)
-        if (ev.type === 'ma_orchestrating') { setPhase('orchestrating'); setActiveTask(null) }
-        else if (ev.type === 'ma_task') { setPhase('working'); setActiveTask({ role: ev.role, task: ev.task, taskId: ev.taskId || null }) }
-        else if (ev.type === 'ma_task_done') { setActiveTask(null); setLiveText('') }
+        if (ev.type === 'ma_orchestrating') { setPhase('orchestrating'); setActiveTasks([]) }
+        else if (ev.type === 'ma_task') {
+          setPhase('working')
+          const t = { role: ev.role, task: ev.task, taskId: ev.taskId || null, conflict: !!ev.conflict }
+          setActiveTasks(a => [...a.filter(x => x.role !== ev.role), t])
+        }
+        else if (ev.type === 'ma_task_done' || ev.type === 'ma_task_conflict') {
+          setActiveTasks(a => a.filter(x => x.role !== ev.role))
+          setLiveText('')
+        }
         else if (ev.type === 'loop_verifying') setPhase('verifying')
-        else if (ev.type === 'loop_iteration') { setPhase(null); setActiveTask(null) }
+        else if (ev.type === 'loop_iteration') { setPhase(null); setActiveTasks([]) }
         else if (ev.type === 'error') setError(ev.message)
       })
     } catch (e) {
@@ -214,7 +224,7 @@ export default function MultiAgentTile({ id, width, height }) {
       runningRef.current = false
       setRunning(false)
       setPhase(null)
-      setActiveTask(null)
+      setActiveTasks([])
       setLiveText('')
       refreshStatus()   // nihai recall/running durumunu diskten kur
     }
@@ -407,20 +417,22 @@ export default function MultiAgentTile({ id, width, height }) {
                 </div>
                 {phaseLabel && (
                   <div style={{ color: '#a78bfa', fontSize: '16px', animation: 'maPulse 1.6s infinite' }}>
-                    {phase === 'working' && activeTask ? `⚡ ${activeTask.role} çalışıyor…` : phaseLabel}
+                    {phase === 'working' && activeTasks.length
+                      ? `⚡ ${activeTasks.map(a => a.role).join(' + ')} çalışıyor${activeTasks.length > 1 ? ' (paralel)' : ''}…`
+                      : phaseLabel}
                   </div>
                 )}
-                {activeTask && (
-                  <div style={{ background: '#16121f', border: `1px solid ${roleColor(activeTask.role)}55`, borderRadius: '8px', padding: '8px 12px' }}>
+                {activeTasks.map(activeTask => (
+                  <div key={activeTask.role} style={{ background: '#16121f', border: `1px solid ${roleColor(activeTask.role)}55`, borderRadius: '8px', padding: '8px 12px' }}>
                     <span style={{ color: roleColor(activeTask.role), fontWeight: 600, fontSize: '16px' }}>{activeTask.role}</span>
-                    <span style={{ color: '#9898b8', fontSize: '15px' }}> → {activeTask.task}</span>
+                    <span style={{ color: '#9898b8', fontSize: '15px' }}> → {activeTask.conflict ? 'birleştirme çakışmasını çözüyor' : activeTask.task}</span>
                   </div>
-                )}
+                ))}
                 {tasks.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     <div style={{ color: '#666680', fontSize: '14px' }}>GÖREVLER ({doneCount}/{tasks.length})</div>
                     {tasks.map((t, i) => {
-                      const isActive = activeTask && t.status === 'pending' && (
+                      const isActive = t.status === 'pending' && activeTasks.some(activeTask =>
                         t.id && activeTask.taskId
                           ? t.id === activeTask.taskId
                           : t.role === activeTask.role && (t.task === activeTask.task || activeTask.task.includes(t.task))

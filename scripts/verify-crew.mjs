@@ -173,4 +173,44 @@ test('demo zaman çizelgesi: sıralı, sonunda herkes bitti', () => {
   assert.ok(tl.at(-1).at < 120_000, 'demo 2 dakikayı geçmez')
 })
 
+// ── Paralel dalga (worktree izolasyonu) ──────────────────────────────────────
+const tool = (name, input) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', name, input }] } })
+
+test('paralel: maRole etiketli olay doğru masaya gider', () => {
+  let s = run([
+    { type: 'architect_done', manifest },
+    { type: 'ma_task', role: 'frontend', task: 'index.html yaz', taskId: 'FRO-01', parallel: true },
+    { type: 'ma_task', role: 'tester', task: 'test.js yaz', taskId: 'TES-01', parallel: true },
+  ])
+  assert.equal(s.activeId, roleId('tester'), 'son başlayan aktif')
+  s = crewReducer(s, { ...tool('Write', { file_path: '/x/index.html' }), maRole: 'frontend' })
+  assert.equal(s.agents[roleId('frontend')].activity, 'Yazıyor: index.html', 'etiket aktif rolü ezer')
+  assert.equal(s.agents[roleId('tester')].status, 'thinking')
+  s = crewReducer(s, { type: 'ma_task_done', role: 'tester', summary: 'tamam' })
+  s = crewReducer(s, { ...tool('Edit', { file_path: '/x/app.js' }), maRole: 'frontend' })
+  assert.equal(s.agents[roleId('frontend')].activity, 'Düzenliyor: app.js', 'diğeri bitince de akış sürer')
+})
+
+test('paralel: çakışma → rol bekliyor, gerekçe görünür', () => {
+  const s = run([
+    { type: 'architect_done', manifest },
+    { type: 'ma_task', role: 'frontend', task: 'index.html yaz', parallel: true },
+    { type: 'ma_task_conflict', role: 'frontend', taskId: 'FRO-01', files: ['style.css'] },
+  ])
+  assert.equal(s.agents[roleId('frontend')].status, 'waiting')
+  assert.match(s.agents[roleId('frontend')].activity, /style\.css/)
+  assert.equal(s.activeId, null)
+})
+
+test('crew_sync: recall.activeRoles → iki rol birden çalışıyor', () => {
+  const rec = {
+    status: 'running', activeRoles: ['frontend', 'tester'],
+    tasks: [{ id: 'FRO-01', role: 'frontend', task: 'index.html yaz', status: 'pending' }, { id: 'TES-01', role: 'tester', task: 'test.js yaz', status: 'pending' }],
+  }
+  const s = run([{ type: 'crew_sync', manifest, recall: rec, running: true }])
+  assert.equal(s.agents[roleId('frontend')].status, 'working')
+  assert.equal(s.agents[roleId('tester')].status, 'working')
+  assert.equal(s.agents[roleId('tester')].activity, 'test.js yaz')
+})
+
 console.log(`\n${passed} kontrol geçti`)

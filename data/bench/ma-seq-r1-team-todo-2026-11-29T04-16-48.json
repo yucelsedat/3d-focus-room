@@ -1,0 +1,176 @@
+{
+  "scenario": "team-todo",
+  "label": "ma-seq-r1",
+  "note": "multiagent tile — team yolu (mimar), paralel dalga ölçümü",
+  "startedAt": "2026-11-29T04:16:48.807Z",
+  "finishedAt": "2026-11-29T04:19:25.287Z",
+  "durationSec": 156,
+  "mediaId": 1795925808828,
+  "error": null,
+  "tileModel": null,
+  "functional": {
+    "ok": true,
+    "checks": {
+      "post": true,
+      "get": true,
+      "put": true,
+      "delete": true,
+      "deletedGone": true,
+      "notFound404": true,
+      "frontend": true
+    }
+  },
+  "verifyFalsePositive": false,
+  "usageDelta": {
+    "multiagent": {
+      "calls": 5,
+      "input": 46,
+      "cacheWrite": 53644,
+      "cacheRead": 306839,
+      "output": 17610,
+      "processedTotal": 378139,
+      "quotaPoints": 0.012907,
+      "turns": 33,
+      "coldTurns": 5,
+      "cw1h": 0,
+      "cw5m": 53644,
+      "thinking": 2152,
+      "toolResultChars": 29998
+    },
+    "verify": {
+      "calls": 2,
+      "input": 12,
+      "cacheWrite": 22378,
+      "cacheRead": 72363,
+      "output": 2882,
+      "processedTotal": 97635,
+      "quotaPoints": 0.000362,
+      "turns": 8,
+      "coldTurns": 1,
+      "cw1h": 0,
+      "cw5m": 22378,
+      "thinking": 600,
+      "toolResultChars": 36830
+    },
+    "orchestrate": {
+      "calls": 1,
+      "input": 2,
+      "cacheWrite": 16157,
+      "cacheRead": 0,
+      "output": 325,
+      "processedTotal": 16484,
+      "quotaPoints": 0.003477,
+      "turns": 1,
+      "coldTurns": 1,
+      "cw1h": 0,
+      "cw5m": 16157,
+      "thinking": 0,
+      "toolResultChars": 0
+    }
+  },
+  "totals": {
+    "calls": 8,
+    "input": 60,
+    "cacheWrite": 92179,
+    "cacheRead": 379202,
+    "output": 20817,
+    "processedTotal": 492258,
+    "quotaPoints": 0.016746,
+    "turns": 42,
+    "coldTurns": 7,
+    "cw1h": 0,
+    "cw5m": 92179,
+    "thinking": 2752,
+    "toolResultChars": 66828
+  },
+  "recall": {
+    "iteration": 5,
+    "maxIterations": 6,
+    "status": "met",
+    "respawns": 0,
+    "usage": {
+      "calls": 8,
+      "input": 60,
+      "cacheWrite": 92179,
+      "cacheRead": 379202,
+      "output": 20817,
+      "processedTotal": 492258,
+      "quotaPoints": 0.016746,
+      "cw1h": 0,
+      "cw5m": 92179,
+      "thinking": 2752,
+      "turns": 42,
+      "coldTurns": 7,
+      "toolResultChars": 66828,
+      "quotaByFamily": {
+        "sonnet": 0.015393,
+        "haiku5": 0.001353
+      }
+    },
+    "epochMode": null,
+    "history": [
+      {
+        "iter": 1,
+        "met": false,
+        "remaining": 0
+      },
+      {
+        "iter": 2,
+        "met": false,
+        "remaining": 0
+      },
+      {
+        "iter": 3,
+        "met": false,
+        "remaining": 0
+      },
+      {
+        "iter": 4,
+        "met": false,
+        "remaining": 2
+      },
+      {
+        "iter": 5,
+        "met": true,
+        "remaining": 0
+      }
+    ],
+    "maxParallel": 1,
+    "tasks": [
+      {
+        "id": "BE-01",
+        "role": "backend",
+        "iter": 1,
+        "deps": [],
+        "merge": null,
+        "conflicts": 0
+      },
+      {
+        "id": "BE-02",
+        "role": "backend",
+        "iter": 2,
+        "deps": [
+          "BE-01"
+        ],
+        "merge": null,
+        "conflicts": 0
+      },
+      {
+        "id": "FE-01",
+        "role": "frontend",
+        "iter": 3,
+        "deps": [],
+        "merge": null,
+        "conflicts": 0
+      },
+      {
+        "id": "RC-5",
+        "role": "frontend",
+        "iter": 5,
+        "deps": null,
+        "merge": null,
+        "conflicts": 0
+      }
+    ]
+  }
+}
