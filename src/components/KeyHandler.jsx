@@ -61,7 +61,19 @@ export function KeyHandler() {
     )
   }, [subscribeKeys, hoveredTile, activeModal, roomModal, menuModal, notebookOpen, openModal])
 
-  // R — room settings
+  // R — ajanlar (kodlama / proje tile'ları); E ile aynı modal, yalnızca ajan sekmeleri
+  useEffect(() => {
+    return subscribeKeys(
+      (state) => state.agents,
+      (pressed) => {
+        if (pressed && !isTyping() && hoveredTile && !activeModal && !roomModal && !menuModal && !notebookOpen) {
+          openModal(hoveredTile, null, 'agents')
+        }
+      }
+    )
+  }, [subscribeKeys, hoveredTile, activeModal, roomModal, menuModal, notebookOpen, openModal])
+
+  // T — room settings
   useEffect(() => {
     return subscribeKeys(
       (state) => state.room,

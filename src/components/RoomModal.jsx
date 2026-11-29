@@ -382,7 +382,7 @@ export function RoomModal() {
             </div>
 
             {!isWall && (
-              <p style={s.hint}>Kapı açmak için bir duvar tile'ının üzerine gelin, sonra R tuşuna basın.</p>
+              <p style={s.hint}>Kapı açmak için bir duvar tile'ının üzerine gelin, sonra T tuşuna basın.</p>
             )}
             {isWall && !isDoorOpen && (
               <button style={s.applyBtn} onClick={handleAddDoor}>

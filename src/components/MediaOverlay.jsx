@@ -1206,7 +1206,7 @@ function SessionMesh({ id, width, height, apiBase = '/api/ai-session', icon = '�
                     <>
                       {(!rec || (rec.iteration || 0) === 0) && (
                         <button
-                          onClick={e => { e.stopPropagation(); openModal({ id }, { type: 'roomsession-loop', mediaId: id, loop: loopSpec, model, effort, permissionMode: permMode }) }}
+                          onClick={e => { e.stopPropagation(); openModal({ id }, { type: 'roomsession-loop', mediaId: id, loop: loopSpec, model, effort, permissionMode: permMode }, 'agents') }}
                           onPointerDown={e => e.stopPropagation()}
                           title="Loop ayarlarını düzenle (yalnızca hiç başlatılmamışken)"
                           style={{ marginLeft: 'auto', padding: '3px 12px', borderRadius: '5px', fontSize: '19px', cursor: 'pointer', border: '1px solid #8a6a30', background: 'rgba(138,106,48,0.15)', color: '#c89030', pointerEvents: 'auto', fontWeight: 600 }}
