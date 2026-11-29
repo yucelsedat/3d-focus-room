@@ -43,7 +43,7 @@ function MicButton({ listening, onToggle, supported }) {
 
 export function EditModal() {
   const navigate = useNavigate()
-  const { activeModal, selectedTile, worldMedia, closeModal, addMedia, removeMedia, modalEdit, applyLoopSpecEdit } = useStore()
+  const { activeModal, selectedTile, worldMedia, closeModal, addMedia, removeMedia, modalEdit, modalKind, applyLoopSpecEdit } = useStore()
   // Düzenleme modu: başlatılmamış LoopFlow tile'ının ayarlarını PATCH ile güncelle (yeni media eklemez)
   const loopEditMode = modalEdit?.type === 'roomsession-loop'
   const [activeTab, setActiveTab] = useState('image')
@@ -117,6 +117,42 @@ export function EditModal() {
   const DEFTER_W = MD_COL_W
   const DEFTER_H = MD_H
 
+  // Sekmeler iki modala ayrılır: E → medya, R → ajanlar (kodlama / proje tile'ları).
+  // size: sekmeye geçince önerilen tile boyutu (yoksa boyut korunur).
+  const TABS = [
+    { id: 'image',       kind: 'media',  label: '🖼 Resim' },
+    { id: 'video',       kind: 'media',  label: '🎬 Video' },
+    { id: 'youtube',     kind: 'media',  label: '▶️ YouTube' },
+    { id: 'markdown',    kind: 'media',  label: '📝 Metin' },
+    { id: 'embed',       kind: 'media',  label: '🌐 Site' },
+    { id: 'canvas',      kind: 'media',  label: '🎨 Canvas',      size: [10, 5] },
+    { id: 'header',      kind: 'media',  label: '🔤 Başlık',      size: [4, 1] },
+    { id: 'sticky',      kind: 'media',  label: '🗒 Sticky Not',  size: [4, 4] },
+    { id: 'defter',      kind: 'media',  label: '📒 Defter',      size: [DEFTER_W, DEFTER_H] },
+    { id: 'session',     kind: 'agents', label: '🤖 Session',     size: [6, 4] },
+    { id: 'roomchat',    kind: 'agents', label: '🧠 RoomChat',    size: [6, 4] },
+    { id: 'roomsession', kind: 'agents', label: '🏗 RoomProject', size: [6, 4] },
+    { id: 'projectview', kind: 'agents', label: '🖥 ProjectView', size: [3, 1] },
+    { id: 'bluprint',    kind: 'agents', label: '📐 Blueprint',   size: [6, 4] },
+    { id: 'multiagent',  kind: 'agents', label: '🤝 MultiAgent',  size: [6, 4] },
+    { id: 'slide',       kind: 'agents', label: '🎯 Slayt',       size: [8.89, 5] },
+  ]
+  const AGENT_TYPES = new Set(TABS.filter(t => t.kind === 'agents').map(t => t.id))
+  const kind = loopEditMode ? 'agents' : modalKind
+  const visibleTabs = TABS.filter(t => t.kind === kind)
+  const selectTab = (t) => {
+    setActiveTab(t.id)
+    if (t.size) { setWidth(t.size[0]); setHeight(t.size[1]) }
+  }
+
+  // Modal açılınca sekme bu modalın türüne ait değilse türün ilk sekmesine geç
+  // (ör. son kez R'de Session seçiliydi, şimdi E ile açıldı → Resim).
+  useEffect(() => {
+    if (!activeModal || loopEditMode) return
+    if (!visibleTabs.some(t => t.id === activeTab)) selectTab(visibleTabs[0])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeModal, modalKind])
+
   useEffect(() => {
     if (activeTab !== 'markdown') return
     if (!markdownContent.trim()) {
@@ -128,8 +164,9 @@ export function EditModal() {
     setWidth(mdTileWidth(markdownContent, MD_H))
   }, [markdownContent, activeTab])
 
+  // Yalnızca bu modalın türüne ait tile'lar listelenir (E: medya, R: ajanlar)
   const tileMedia = selectedTile ? worldMedia.filter(
-    (m) => String(m.tileId) === String(selectedTile.id)
+    (m) => String(m.tileId) === String(selectedTile.id) && AGENT_TYPES.has(m.type) === (kind === 'agents')
   ) : []
 
   React.useEffect(() => {
@@ -928,8 +965,8 @@ export function EditModal() {
         {/* Header */}
         <div style={s.header}>
           <div>
-            <h2 style={s.title}>{loopEditMode ? '🔁 Loop Ayarlarını Düzenle' : 'Grid Düzenle'}</h2>
-            <span style={s.subtitle}>ID: {String(selectedTile.id)}</span>
+            <h2 style={s.title}>{loopEditMode ? '🔁 Loop Ayarlarını Düzenle' : kind === 'agents' ? '🤖 Ajanlar' : 'Grid Düzenle'}</h2>
+            <span style={s.subtitle}>ID: {String(selectedTile.id)}{!loopEditMode && (kind === 'agents' ? ' · medya için E' : ' · ajanlar için R')}</span>
           </div>
           <button style={s.closeBtn} onClick={closeModal}>✕</button>
         </div>
@@ -1194,102 +1231,15 @@ export function EditModal() {
 
         {/* Tabs — loop düzenleme modunda gizli (yalnızca roomsession ayarları gösterilir) */}
         <div style={loopEditMode ? { display: 'none' } : s.tabs}>
-          <button
-            style={activeTab === 'image' ? s.activeTab : s.tab}
-            onClick={() => setActiveTab('image')}
-          >
-            🖼 Resim
-          </button>
-          <button
-            style={activeTab === 'video' ? s.activeTab : s.tab}
-            onClick={() => setActiveTab('video')}
-          >
-            🎬 Video
-          </button>
-          <button
-            style={activeTab === 'youtube' ? s.activeTab : s.tab}
-            onClick={() => setActiveTab('youtube')}
-          >
-            ▶️ YouTube
-          </button>
-          <button
-            style={activeTab === 'markdown' ? s.activeTab : s.tab}
-            onClick={() => setActiveTab('markdown')}
-          >
-            📝 Metin
-          </button>
-          <button
-            style={activeTab === 'embed' ? s.activeTab : s.tab}
-            onClick={() => setActiveTab('embed')}
-          >
-            🌐 Site
-          </button>
-          <button
-            style={activeTab === 'canvas' ? s.activeTab : s.tab}
-            onClick={() => { setActiveTab('canvas'); setWidth(10); setHeight(5) }}
-          >
-            🎨 Canvas
-          </button>
-          <button
-            style={activeTab === 'header' ? s.activeTab : s.tab}
-            onClick={() => { setActiveTab('header'); setWidth(4); setHeight(1) }}
-          >
-            🔤 Başlık
-          </button>
-          <button
-            style={activeTab === 'sticky' ? s.activeTab : s.tab}
-            onClick={() => { setActiveTab('sticky'); setWidth(4); setHeight(4) }}
-          >
-            🗒 Sticky Not
-          </button>
-          <button
-            style={activeTab === 'defter' ? s.activeTab : s.tab}
-            onClick={() => { setActiveTab('defter'); setWidth(DEFTER_W); setHeight(DEFTER_H) }}
-          >
-            📒 Defter
-          </button>
-          <button
-            style={activeTab === 'session' ? s.activeTab : s.tab}
-            onClick={() => { setActiveTab('session'); setWidth(6); setHeight(4) }}
-          >
-            🤖 Session
-          </button>
-          <button
-            style={activeTab === 'roomchat' ? s.activeTab : s.tab}
-            onClick={() => { setActiveTab('roomchat'); setWidth(6); setHeight(4) }}
-          >
-            🧠 RoomChat
-          </button>
-          <button
-            style={activeTab === 'roomsession' ? s.activeTab : s.tab}
-            onClick={() => { setActiveTab('roomsession'); setWidth(6); setHeight(4) }}
-          >
-            🏗 RoomProject
-          </button>
-          <button
-            style={activeTab === 'projectview' ? s.activeTab : s.tab}
-            onClick={() => { setActiveTab('projectview'); setWidth(3); setHeight(1) }}
-          >
-            🖥 ProjectView
-          </button>
-          <button
-            style={activeTab === 'bluprint' ? s.activeTab : s.tab}
-            onClick={() => { setActiveTab('bluprint'); setWidth(6); setHeight(4) }}
-          >
-            📐 Blueprint
-          </button>
-          <button
-            style={activeTab === 'multiagent' ? s.activeTab : s.tab}
-            onClick={() => { setActiveTab('multiagent'); setWidth(6); setHeight(4) }}
-          >
-            🤝 MultiAgent
-          </button>
-          <button
-            style={activeTab === 'slide' ? s.activeTab : s.tab}
-            onClick={() => { setActiveTab('slide'); setWidth(8.89); setHeight(5) }}
-          >
-            🎯 Slayt
-          </button>
+          {visibleTabs.map(t => (
+            <button
+              key={t.id}
+              style={activeTab === t.id ? s.activeTab : s.tab}
+              onClick={() => selectTab(t)}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
 
         {/* Form */}

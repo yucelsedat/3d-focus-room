@@ -26,6 +26,7 @@ export const useStore = create((set) => ({
   canvasEditorMediaId: null,
   selectedTile: null, // { id, position, rotation }
   modalEdit: null,    // { type: 'roomsession-loop', mediaId, loop, model, effort, permissionMode } — EditModal düzenleme modu
+  modalKind: 'media', // 'media' (E: resim, video, metin…) | 'agents' (R: session, proje, ekip…) — EditModal hangi sekmeleri gösterir
   loopSpecEdits: {},  // mediaId → güncellenen loop spec (LoopFlow paneli kaydettikten sonra kendini tazeler)
   hoveredTile: null,  // { id, position, rotation }
   worldMedia: [],
@@ -62,7 +63,7 @@ export const useStore = create((set) => ({
   openCanvasEditor: (id) => set({ canvasEditorOpen: true, canvasEditorMediaId: id }),
   closeCanvasEditor: () => set({ canvasEditorOpen: false, canvasEditorMediaId: null }),
 
-  openModal: (tile, edit = null) => set({ activeModal: true, selectedTile: tile, modalEdit: edit }),
+  openModal: (tile, edit = null, kind = 'media') => set({ activeModal: true, selectedTile: tile, modalEdit: edit, modalKind: kind }),
   closeModal: () => set({ activeModal: false, selectedTile: null, modalEdit: null }),
   applyLoopSpecEdit: (mediaId, loop) => set((state) => ({ loopSpecEdits: { ...state.loopSpecEdits, [String(mediaId)]: loop } })),
 
