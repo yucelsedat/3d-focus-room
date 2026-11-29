@@ -8,7 +8,7 @@ import net from 'net';
 import { fileURLToPath } from 'url';
 import { spawn } from 'child_process';
 import { once } from 'events';
-import { randomUUID } from 'crypto';
+import { randomUUID, createHash } from 'crypto';
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 import { PrismaClient } from '@prisma/client';
 import { ROOM_CONFIGS, getDoorInstanceIds, encodeWallId, decodeWallId, defaultFloorTexture } from './src/utils/roomConfig.js';
@@ -1680,13 +1680,13 @@ app.delete('/api/media/:id', async (req, res) => {
 
   // Loop'lu tile silinirken çalışan runner'ı durdur ve havuz oturumlarını kapat —
   // yoksa runner recall yazmaya (ve harcamaya) devam eder, havuzda ölü kayıt sızar.
-  if (item.type === 'roomsession' || item.type === 'multiagent') {
+  if (item.type === 'roomsession' || item.type === 'multiagent' || item.type === 'roomenv') {
     const key = String(id);
     const loop = loopPool.get(key);
     if (loop) { try { loop.abort(); } catch {} loopPool.delete(key); }
     sessionPool.evict(`roomsession:${key}`);
     sessionPool.evictPrefix(`multiagent:${key}:`);
-    if (item.type === 'multiagent') maGit.dropMediaWorktrees(roomProjectDir(item.roomId), maWorktreeRoot(item.roomId), key);
+    if (item.type === 'multiagent' || item.type === 'roomenv') maGit.dropMediaWorktrees(roomProjectDir(item.roomId), maWorktreeRoot(item.roomId), key);
   }
 
   // ProjectView: dev server oda başına tek — bu odada BAŞKA projectview tile
@@ -3180,7 +3180,7 @@ function requireRoomEnv(res, roomId) {
   if (st.ready) return true
   res.status(409).json({
     code: 'ENV_REQUIRED', missing: st.missing,
-    error: `Bu odanın proje ortamı kurulmadı: ${st.missing.join('; ')}. R → 🧰 Proje Ortamı tile'ını ekleyip "Kaydet ve onayla" de.`,
+    error: `Bu odanın proje ortamı kurulmadı: ${st.missing.join('; ')}. R → 🧰 Agent Setups tile'ını ekleyip "Kaydet ve onayla" de.`,
   })
   return false
 }
@@ -5076,7 +5076,7 @@ app.post('/api/roomenv', async (req, res) => {
   const { tileId, width, height, position, rotation } = req.body
   try {
     const existing = await prisma.media.findFirst({ where: { roomId: activeRoomId, type: 'roomenv' } })
-    if (existing) return res.status(409).json({ error: 'Bu odada zaten bir Proje Ortamı tile\'ı var — onu kullan.' })
+    if (existing) return res.status(409).json({ error: 'Bu odada zaten bir Agent Setups tile\'ı var — onu kullan.' })
     const pos = JSON.parse(position)
     const rot = JSON.parse(rotation)
     const media = await prisma.media.create({
@@ -5127,7 +5127,7 @@ async function findRoomEnvMedia(mediaId) {
 
 app.get('/api/roomenv/:mediaId', async (req, res) => {
   const media = await findRoomEnvMedia(req.params.mediaId)
-  if (!media) return res.status(404).json({ error: 'Proje Ortamı tile\'ı bulunamadı' })
+  if (!media) return res.status(404).json({ error: 'Agent Setups tile\'ı bulunamadı' })
   const dir = roomProjectDir(media.roomId)
   // Katalogta kaynak yolu (src) istemciye gitmez; MCP'de yalnız ad + tür.
   const skills = roomSkillCatalog().map(({ id, name, source, description, dir: d }) => ({ id, name, source, description, dir: d }))
@@ -5165,7 +5165,7 @@ function globalAgentCatalog() {
 const roomEnvProposing = new Set()
 app.post('/api/roomenv/:mediaId/propose', async (req, res) => {
   const media = await findRoomEnvMedia(req.params.mediaId)
-  if (!media) return res.status(404).json({ error: 'Proje Ortamı tile\'ı bulunamadı' })
+  if (!media) return res.status(404).json({ error: 'Agent Setups tile\'ı bulunamadı' })
   const mode = req.body?.mode === 'reassess' ? 'reassess' : 'new'
   const dir = roomProjectDir(media.roomId)
   const current = mode === 'reassess' ? RoomEnv.readEnv(dir) : null
@@ -5178,7 +5178,8 @@ app.post('/api/roomenv/:mediaId/propose', async (req, res) => {
   roomEnvProposing.add(key)
   try {
     if (idea) {
-      prisma.media.update({ where: { id: media.id }, data: { content: JSON.stringify({ ...roomEnvTileContent(media), idea }) } })
+      prisma.media.findUnique({ where: { id: media.id } })   // taze oku: MultiAgent sütunu (ma) korunsun
+        .then(cur => prisma.media.update({ where: { id: media.id }, data: { content: JSON.stringify({ ...roomEnvTileContent(cur || media), idea }) } }))
         .catch(err => console.error('[roomenv] fikir taslağı kaydedilemedi:', err.message))
     }
     const catalogs = { templates: ROOMENV_TEMPLATES, skillCatalog: roomSkillCatalog(), mcpCatalog: roomMcpCatalog(), hookPresets: HOOK_PRESETS }
@@ -5206,7 +5207,7 @@ app.post('/api/roomenv/:mediaId/propose', async (req, res) => {
 
 app.put('/api/roomenv/:mediaId', async (req, res) => {
   const media = await findRoomEnvMedia(req.params.mediaId)
-  if (!media) return res.status(404).json({ error: 'Proje Ortamı tile\'ı bulunamadı' })
+  if (!media) return res.status(404).json({ error: 'Agent Setups tile\'ı bulunamadı' })
   const dir = roomProjectDir(media.roomId)
   const skillCatalog = roomSkillCatalog()
   const v = RoomEnv.validatePayload(req.body || {}, { skillCatalog, mcpCatalog: roomMcpCatalog() })
@@ -5226,15 +5227,73 @@ app.put('/api/roomenv/:mediaId', async (req, res) => {
   }
 })
 
+// MultiAgent durumu iki tile tipinde yaşar: eski bağımsız 'multiagent' tile'ı (içerik =
+// ayarlar) ve Proje Ortamı tile'ının MultiAgent sütunu ('roomenv'; içerik { idea, ma } —
+// idea ortam fikri taslağıdır, MultiAgent'ın kendi fikri/manifesti ma altında).
+// Recall, loop havuzu ve worktree'ler zaten media id'sine bağlı; ikisi aynı yolu kullanır.
+const MA_MEDIA_TYPES = new Set(['multiagent', 'roomenv'])
+async function findMaMedia(mediaId) {
+  try {
+    const m = await prisma.media.findUnique({ where: { id: BigInt(mediaId) } })
+    return m && MA_MEDIA_TYPES.has(m.type) ? m : null
+  } catch { return null }
+}
+function maSettings(media) {
+  if (media.type !== 'roomenv') return parseSessionContent(media.content)
+  const ma = roomEnvTileContent(media).ma
+  return { ...parseSessionContent(''), ...(ma && typeof ma === 'object' ? ma : {}) }
+}
+// Yazmadan önce içeriği tazeden okur: roomenv'de fikir taslağı (propose) ile MultiAgent
+// durumu aynı satırı paylaşır, eski okumanın üstüne yazmak diğerini silerdi.
+async function saveMaSettings(mediaId, settings) {
+  const id = BigInt(mediaId)
+  const cur = await prisma.media.findUnique({ where: { id } })
+  if (!cur) return
+  const content = cur.type === 'roomenv'
+    ? JSON.stringify({ ...roomEnvTileContent(cur), ma: JSON.parse(formatSessionContent(settings)) })
+    : formatSessionContent(settings)
+  await prisma.media.update({ where: { id }, data: { content } })
+}
+const MA_NOT_FOUND = { error: 'MultiAgent tile bulunamadı' }
+
+// Agent Setups (roomenv) MultiAgent sütunu: manifest, kaydedilmiş ortam planından kurulur
+// (Ajanlar sütunundaki roller + önericinin görevleri) — ayrı mimar çağrısı yok.
+// key: plan değişince eski koşunun (recall/worktree) sıfırlanması için.
+function envManifest(roomId) {
+  const env = RoomEnv.readEnv(roomProjectDir(roomId))
+  const plan = env.plan
+  if (!plan?.tasks?.length || !plan.goal) return null
+  const modelOf = (content) => (/^model:\s*(\S+)/m.exec(/^---\r?\n([\s\S]*?)\r?\n---/.exec(content || '')?.[1] || '')?.[1] || 'sonnet').replace(/["']/g, '')
+  const team = env.agents
+    .map(a => ({
+      role: a.name, agentProfile: a.name, model: modelOf(a.content),
+      tasks: plan.tasks.filter(t => t.agent === a.name).map(t => ({ id: t.id, text: t.text, dependsOn: t.dependsOn, owns: t.owns })),
+    }))
+    .filter(t => t.tasks.length)
+  const manifest = parseManifest(JSON.stringify({ stack: plan.stack || [], goal: plan.goal, team, projectBrief: env.idea || '' }))
+  if (!manifest) return null
+  const key = createHash('sha1').update(JSON.stringify({ g: plan.goal, t: plan.tasks, a: team.map(t => [t.role, t.model]) })).digest('hex').slice(0, 16)
+  return { manifest, key, idea: env.idea || '' }
+}
+
+// Plan değişti → önceki koşunun izleri (recall, worktree'ler, worker oturumları) silinir;
+// yeni plan sıfırdan başlar.
+function resetMaRun(media) {
+  const key = String(media.id)
+  try { fs.rmSync(recallPath(media.roomId, key), { force: true }) } catch {}
+  sessionPool.evictPrefix(`multiagent:${key}:`)
+  try { maGit.dropMediaWorktrees(roomProjectDir(media.roomId), maWorktreeRoot(media.roomId), key) } catch {}
+}
+
 // Architect fazı (SSE, tek atış): fikri analiz eder, manifest üretir, tile'a kaydeder.
 // Akışta assistant olayları (mimarın düşünüşü) + sonda architect_done { manifest }.
 app.post('/api/multiagent/:mediaId/architect', async (req, res) => {
-  let media
-  try { media = await prisma.media.findUnique({ where: { id: BigInt(req.params.mediaId) } }) } catch {}
-  if (!media || media.type !== 'multiagent') return res.status(404).json({ error: 'MultiAgent tile bulunamadı' })
+  const media = await findMaMedia(req.params.mediaId)
+  if (!media) return res.status(404).json(MA_NOT_FOUND)
+  if (media.type === 'roomenv') return res.status(400).json({ error: 'Agent Setups\'ta plan önericiden gelir: Fikir sütununda "Ortamı öner", sonra "Kaydet ve onayla".' })
   if (!requireRoomEnv(res, media.roomId)) return   // proje ortamı kapısı
 
-  const settings = parseSessionContent(media.content)
+  const settings = maSettings(media)
   const idea = String(req.body?.idea || settings.idea || '').trim()
   if (!idea) return res.status(400).json({ error: 'Proje fikri gerekli' })
 
@@ -5243,10 +5302,7 @@ app.post('/api/multiagent/:mediaId/architect', async (req, res) => {
     const manifest = directManifest(idea)
     if (manifest) {
       try {
-        await prisma.media.update({
-          where: { id: BigInt(req.params.mediaId) },
-          data: { content: formatSessionContent({ ...settings, idea, status: 'planned', manifest }) },
-        })
+        await saveMaSettings(req.params.mediaId, { ...settings, idea, status: 'planned', manifest })
       } catch (err) { return res.status(500).json({ error: err.message }) }
       setSSEHeaders(res)
       res.write(sseLine({ type: 'assistant', message: { content: [{ type: 'text', text: 'Basit iş tespit edildi — mimar atlandı: tek rol, tek görevlik hızlı plan kuruldu (token tasarrufu).' }] } }))
@@ -5263,12 +5319,7 @@ app.post('/api/multiagent/:mediaId/architect', async (req, res) => {
   try { fs.mkdirSync(dir, { recursive: true }) } catch {}
 
   // Fikri hemen kalıcılaştır — SSE kopsa da draft korunur.
-  try {
-    await prisma.media.update({
-      where: { id: BigInt(req.params.mediaId) },
-      data: { content: formatSessionContent({ ...settings, idea, status: 'draft' }) },
-    })
-  } catch {}
+  try { await saveMaSettings(req.params.mediaId, { ...settings, idea, status: 'draft' }) } catch {}
 
   const workers = listAgentProfiles(media.roomId).filter(n => n !== 'project-architect')
   // Paralel format eki (profil dosyası .claude/ altında gitignore'da — format sözleşmesi
@@ -5295,23 +5346,30 @@ app.post('/api/multiagent/:mediaId/architect', async (req, res) => {
       }
       // onEvent, forward+kapanıştan ÖNCE çağrılır → architect_done "done" sentinel'inden önce yazılır.
       try { res.write(sseLine({ type: 'architect_done', manifest, missingProfiles: missingAgentProfiles(manifest, media.roomId) })) } catch {}
-      prisma.media.update({
-        where: { id: BigInt(req.params.mediaId) },
-        data: { content: formatSessionContent({ ...settings, idea, status: 'planned', manifest }) },
-      }).catch(err => console.error('[multiagent] manifest kayıt hatası:', err.message))
+      saveMaSettings(req.params.mediaId, { ...settings, idea, status: 'planned', manifest })
+        .catch(err => console.error('[multiagent] manifest kayıt hatası:', err.message))
     },
   })
 })
 
 // MultiAgent loop başlat (SSE) — Recall varsa kaldığı yerden devam eder.
 app.post('/api/multiagent/:mediaId/loop/start', async (req, res) => {
-  let media
-  try { media = await prisma.media.findUnique({ where: { id: BigInt(req.params.mediaId) } }) } catch {}
-  if (!media || media.type !== 'multiagent') return res.status(404).json({ error: 'MultiAgent tile bulunamadı' })
+  const media = await findMaMedia(req.params.mediaId)
+  if (!media) return res.status(404).json(MA_NOT_FOUND)
   // Proje ortamı kapısı (çalışan döngüye yeniden bağlanma serbest).
   if (!loopPool.get(String(req.params.mediaId))?.running && !requireRoomEnv(res, media.roomId)) return
 
-  const settings = parseSessionContent(media.content)
+  let settings = maSettings(media)
+  if (media.type === 'roomenv' && !loopPool.get(String(req.params.mediaId))?.running) {
+    const em = envManifest(media.roomId)
+    if (!em) return res.status(400).json({ error: 'Kayıtlı plan yok — Fikir sütununda "Ortamı öner" de, ajanları ve planı inceleyip "Kaydet ve onayla".' })
+    if (settings.planKey !== em.key) {
+      resetMaRun(media)
+      loopPool.delete(String(req.params.mediaId))
+      settings = { ...settings, idea: em.idea, status: 'planned', manifest: em.manifest, planKey: em.key }
+      await saveMaSettings(req.params.mediaId, settings)
+    }
+  }
   const manifest = settings.manifest
   if (!manifest || !manifest.goal || !Array.isArray(manifest.team) || !manifest.team.length) {
     return res.status(400).json({ error: 'Önce mimar ile ekip kur (manifest yok).' })
@@ -5359,13 +5417,19 @@ app.post('/api/multiagent/:mediaId/loop/stop', (req, res) => {
 
 // Tile durumu — mount/reconnect tek çağrıda kurulsun: content (idea/manifest) + recall + running.
 app.get('/api/multiagent/:mediaId/loop/status', async (req, res) => {
-  let media
-  try { media = await prisma.media.findUnique({ where: { id: BigInt(req.params.mediaId) } }) } catch {}
-  if (!media || media.type !== 'multiagent') return res.status(404).json({ error: 'MultiAgent tile bulunamadı' })
-  const settings = parseSessionContent(media.content)
-  const recall = readRecall(media.roomId, req.params.mediaId)
+  const media = await findMaMedia(req.params.mediaId)
+  if (!media) return res.status(404).json(MA_NOT_FOUND)
+  const settings = maSettings(media)
+  let recall = readRecall(media.roomId, req.params.mediaId)
   const runner = loopPool.get(String(req.params.mediaId))
-  const manifest = settings.manifest || null
+  let manifest = settings.manifest || null
+  // Agent Setups: gösterilen plan kayıtlı ortamınki; plan değiştiyse eski koşu geçersiz
+  // (Başla onu sıfırlar) — çalışan döngü varken onunkini göster.
+  if (media.type === 'roomenv' && !(runner && runner.running)) {
+    const em = envManifest(media.roomId)
+    manifest = em?.manifest || null
+    if (!em || settings.planKey !== em.key) recall = null
+  }
   res.json({
     idea: settings.idea || '',
     status: settings.status || 'draft',

@@ -85,7 +85,10 @@ function Tag({ agent, tagRef }) {
   )
 }
 
-export default function AgentCrew({ crew, tileWidth, mediaId }) {
+// anchor: 'tile' (varsayılan) → ekip tile'ın önündeki zeminde, uçları tile genişliğine göre;
+// 'room-center' → ekip odanın ortasında, birbirine yakın toplu durur, yüzü yine tile'a dönük
+// (Agent Setups tile'ı 34 birim genişlikte — önüne yayılınca dağınık görünüyordu).
+export default function AgentCrew({ crew, tileWidth, mediaId, anchor = 'tile' }) {
   const scene = useThree((s) => s.scene)
   const camera = useThree((s) => s.camera)
   const hiddenWalls = useStore((s) => s.hiddenWalls)
@@ -104,7 +107,8 @@ export default function AgentCrew({ crew, tileWidth, mediaId }) {
   }, [hiddenWalls, config])
 
   const seatIdsKey = seatOrder(crew).join('|')
-  const halfW = (parseFloat(tileWidth) || 6) / 2 / SCALE
+  const centered = anchor === 'room-center'
+  const halfW = centered ? 0 : (parseFloat(tileWidth) || 6) / 2 / SCALE
   const layout = useMemo(
     () => layoutSeats(seatIdsKey ? seatIdsKey.split('|') : [], halfW),
     [seatIdsKey, halfW],
@@ -262,7 +266,13 @@ export default function AgentCrew({ crew, tileWidth, mediaId }) {
     root.visible = true
     tmpN.y = 0
     tmpN.normalize()
-    root.position.set(tmpP.x + tmpN.x * 0.05, 0, tmpP.z + tmpN.z * 0.05)
+    if (centered) {
+      // Grubun (lider/denetçi z≈1.2–1.5 … son masa sırası) ortası oda merkezine (dünya 0,0) gelsin.
+      const midZ = ((1.2 + layout.backZ) / 2) * SCALE
+      root.position.set(-tmpN.x * midZ, 0, -tmpN.z * midZ)
+    } else {
+      root.position.set(tmpP.x + tmpN.x * 0.05, 0, tmpP.z + tmpN.z * 0.05)
+    }
     root.rotation.set(0, Math.atan2(tmpN.x, tmpN.z), 0)
     root.scale.setScalar(SCALE)
 

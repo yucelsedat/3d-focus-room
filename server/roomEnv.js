@@ -100,9 +100,40 @@ export function readEnv(dir) {
     settings: readText(path.join(dir, '.claude', 'settings.json')) || '',
     mcp: Array.isArray(meta.mcp) ? meta.mcp : [],
     skills: Array.isArray(meta.skills) ? meta.skills : [],
+    plan: meta.plan && typeof meta.plan === 'object' ? meta.plan : null,
     confirmedAt: meta.confirmedAt || null,
     status: envStatus(dir),
   }
+}
+
+// ── Ekip planı ────────────────────────────────────────────────────────────────
+// Önerici, Ajanlar sütunundaki rollerle çalışacak görev planını da yazar; Agent Setups
+// tile'ının MultiAgent sütunu bu planla doğrudan başlar (ayrı mimar çağrısı yok).
+// { stack: string[], goal: string, tasks: [{ id, agent, text, dependsOn[], owns[] }] }
+const MAX_PLAN_TASKS = 12
+const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/
+export function normalizePlan(plan, agentNames) {
+  if (!plan || typeof plan !== 'object') return null
+  const names = new Set(agentNames)
+  const goal = typeof plan.goal === 'string' ? plan.goal.trim().slice(0, 4000) : ''
+  const stack = (Array.isArray(plan.stack) ? plan.stack : []).filter(x => typeof x === 'string' && x.trim()).map(x => x.trim().slice(0, 60)).slice(0, 12)
+  const tasks = []
+  const dropped = []
+  for (const t of Array.isArray(plan.tasks) ? plan.tasks : []) {
+    const text = typeof t?.text === 'string' ? t.text.trim().slice(0, 1000) : ''
+    const agent = typeof t?.agent === 'string' ? t.agent.trim() : ''
+    if (!text) continue
+    if (!names.has(agent)) { dropped.push(`görev (${agent || 'rolsüz'}): ${text.slice(0, 40)}`); continue }
+    if (tasks.length >= MAX_PLAN_TASKS) { dropped.push(`görev (fazla): ${text.slice(0, 40)}`); continue }
+    let id = typeof t.id === 'string' && TASK_ID_RE.test(t.id.trim()) ? t.id.trim() : ''
+    if (!id || tasks.some(x => x.id === id)) id = `T-${String(tasks.length + 1).padStart(2, '0')}`
+    const strs = (a) => (Array.isArray(a) ? a : []).filter(x => typeof x === 'string' && x.trim()).map(x => x.trim().slice(0, 200)).slice(0, 20)
+    tasks.push({ id, agent, text, dependsOn: strs(t.dependsOn), owns: strs(t.owns) })
+  }
+  const ids = new Set(tasks.map(t => t.id))
+  for (const t of tasks) t.dependsOn = t.dependsOn.filter(d => ids.has(d) && d !== t.id)
+  if (!goal || !tasks.length) return { plan: null, dropped }
+  return { plan: { stack, goal, tasks }, dropped }
 }
 
 // ── Kataloglar ────────────────────────────────────────────────────────────────
@@ -242,7 +273,13 @@ export function validatePayload(p, { skillCatalog, mcpCatalog }) {
   else for (const id of skills) if (!skillIds.has(id)) errs.push(`Bilinmeyen skill: ${id}`)
   const idea = typeof p?.idea === 'string' ? p.idea : ''
   if (Buffer.byteLength(idea) > MAX_IDEA) errs.push('Fikir metni çok uzun')
-  return { ok: errs.length === 0, errors: errs, idea, claudeMd: p?.claudeMd ?? '', settings, rules, agents, mcp: mcp || [], skills: skills || [] }
+  // Plan yalnız Ajanlar sütunundaki rollere görev verebilir; diğer görevler düşer.
+  let plan = null
+  if (p?.plan) {
+    const names = (agents || []).filter(a => a && typeof a.name === 'string').map(a => a.name)
+    plan = normalizePlan(p.plan, names)?.plan || null
+  }
+  return { ok: errs.length === 0, errors: errs, idea, claudeMd: p?.claudeMd ?? '', settings, rules, agents, mcp: mcp || [], skills: skills || [], plan }
 }
 
 function copySkill(src, dest) {
@@ -258,7 +295,9 @@ function copySkill(src, dest) {
 // Dönüş: { meta, changed } — changed: süreçleri yeniden doğurmak gerekir mi.
 export function writeEnv(dir, v, { skillCatalog, containerDir, now = new Date() }) {
   fs.mkdirSync(dir, { recursive: true })
-  const before = JSON.stringify(readEnv(dir))
+  // Plan değişikliği oturumları yeniden doğurmayı gerektirmez → karşılaştırmaya girmez.
+  const envNoPlan = () => { const e = readEnv(dir); delete e.plan; return JSON.stringify(e) }
+  const before = envNoPlan()
   writeAtomic(path.join(dir, 'CLAUDE.md'), v.claudeMd.endsWith('\n') ? v.claudeMd : `${v.claudeMd}\n`)
 
   // Kurallar ve ajan profilleri: tile bu klasörlerin sahibidir (listede olmayan .md silinir).
@@ -296,9 +335,10 @@ export function writeEnv(dir, v, { skillCatalog, containerDir, now = new Date() 
     mcp: v.mcp,
     skills: v.skills,
     skillDirs: [...wantDirs],
+    plan: v.plan || null,
   }
   writeAtomic(metaPath(dir), `${JSON.stringify(meta, null, 2)}\n`)
-  const after = JSON.stringify(readEnv(dir))
+  const after = envNoPlan()
   const strip = (s) => s.replace(/"confirmedAt":"[^"]*"/g, '').replace(/"status":\{[^}]*\}/g, '')
   return { meta, changed: strip(before) !== strip(after) }
 }
@@ -324,7 +364,9 @@ export const PROPOSE_SYSTEM = `Sen bir Claude Code proje ortamı kurucususun. Ku
 İlkeler:
 - CLAUDE.md her istekte ajanın bağlamına girer: KISA ve somut tut (en fazla ~60 satır). Verilen şablonlardan fikre en uygun olanı seç, yorum satırlarını (<!-- -->) fikre göre doldur ya da kaldır, fikirde olmayan ayrıntı uydurma. Fikrin dilinde yaz.
 - Kurallar (.claude/rules/*.md) isteğe bağlı: yalnız CLAUDE.md'yi şişirecek konuya özel talimat varsa, en fazla 3 tane, kısa.
-- Ajan rolleri (.claude/agents/*.md): ekip (MultiAgent) bu rollerle çalışır; Oda Projesi oturumu da onlara iş devredebilir. Yalnız fikrin gerçekten özel bir uzmanlık istediği yerde rol yaz (en fazla 4; ör. görsel/animasyon tasarımcısı). Kurulu genel profiller işi görüyorsa yeni rol yazma. Her rol gövdesi kısa: odak, sorumluluklar, kalite ölçütü ve maliyet disiplini (ör. ekran görüntüsünü az ve küçük al, büyük dosyaları bütünüyle okuma).
+- Ajan rolleri (.claude/agents/*.md): projeyi geliştirecek ekip YALNIZ bu rollerden oluşur — en az 1, en fazla 4. Küçük iş tek rolle yapılır; ayrı uzmanlık isteyen parçalar (ör. 3D/animasyon, arka uç) ayrı rol olur. Kurulu genel profillerden biri işe uyuyorsa onu temel alıp fikre göre uyarlayarak yaz. Her rol gövdesi kısa: odak, sorumluluklar, kalite ölçütü ve maliyet disiplini (ör. ekran görüntüsünü az ve küçük al, büyük dosyaları bütünüyle okuma). Rol modeli sonnet ya da haiku olsun.
+- Plan ("plan"): ekip bu planla doğrudan başlar, ayrıca mimar çağrılmaz. Her görev "agent" alanında yukarıdaki rollerden birinin adını taşır; somut ve tek iş turunda bitirilebilir olsun; toplam en fazla 8 görev. Proje iskeleti, package.json, paket kurulumu ve ortak yapılandırma TEK bir ilk görevde olsun; ona ihtiyaç duyan görevler "dependsOn" ile ona bağlansın. Gerçek bağımlılık yoksa dependsOn [] — bağımsız görevler paralel koşar; aynı anda koşabilecek iki görev aynı dosyayı ("owns") paylaşmasın.
+- Hedef ("plan.goal") bağımsız bir doğrulayıcı tarafından denetlenir: dosyaları okuyabilir ve kısa kabuk komutları çalıştırabilir (npm run build, npm test, npm run smoke…), ama tarayıcı AÇAMAZ, ekran göremez. Her kriter bir dosyanın varlığı/içeriği ya da bir komutun çıkış koduyla kanıtlanabilsin. Çalışma-zamanı davranışı önemliyse onu otomatik sınayan bir komutu (ör. package.json'da "smoke" script'i) projeye ekleyen bir görev yaz ve kriteri "npm run smoke 0 ile çıkıyor" biçiminde ver. "Görünüyor", "akıcı", "güzel" gibi göz isteyen ifadeleri kriter yapma.
 - Her MCP sunucusu araç tanımı ve her oturumda ayrı bir bağlantı/süreç, her skill bağlam yükü ekler (maliyet). MCP'yi YALNIZ ajanların görev sırasında onu gerçekten ÇAĞIRACAĞI somut bir iş varsa seç; varsayılan "hiçbiri" ya da yalnız context7. Kütüphane/çerçeve kullanan projelerde güncel dokümantasyon için context7 genelde değerlidir.
 - Masaüstü uygulaması gerektiren MCP'leri (ör. blender — Blender açık olmalı) yalnız proje o uygulamanın kendisiyle çalışıyorsa seç; web sitesi/oyun kodu yazmak için seçme (hazır model/görsel indirmek için de gerekmez).
 - Aynı işi gören iki skill'i ya da aynı işi gören skill + MCP ikilisini seçme (ör. context7 MCP seçiliyse "context7-mcp" skill'i gereksiz).
@@ -350,7 +392,8 @@ const SCHEMA = `{
   "mcp": ["<sunucu adı>"],
   "skills": ["<skill id>"],
   "hookPresets": ["<kalıp id>"],
-  "why": { "claudeMd": "<1 cümle>", "rules": "<1 cümle>", "agents": "<1 cümle>", "mcp": "<1 cümle>", "skills": "<1 cümle>", "hooks": "<1 cümle>" }
+  "plan": { "stack": ["<teknoloji>"], "goal": "<doğrulanabilir hedef>", "tasks": [{ "id": "<ROL-01>", "agent": "<agents[].name>", "text": "<somut görev>", "dependsOn": ["<görev id>"], "owns": ["<dosya yolu>"] }] },
+  "why": { "claudeMd": "<1 cümle>", "rules": "<1 cümle>", "agents": "<1 cümle>", "mcp": "<1 cümle>", "skills": "<1 cümle>", "hooks": "<1 cümle>", "plan": "<1 cümle>" }
 }`
 
 export function buildProposePrompt({ idea, templates, skillCatalog, mcpCatalog, hookPresets, globalAgents = [], mode = 'new', current = null, project = null }) {
@@ -375,6 +418,9 @@ ${list(current.rules, r => `#### ${r.name}\n${r.content}`)}
 
 ### Mevcut ajan rolleri
 ${list(current.agents, a => `#### ${a.name}\n${a.content}`)}
+
+### Mevcut plan
+${current.plan ? JSON.stringify(current.plan) : '(yok)'}
 
 ### Mevcut seçimler
 - MCP: ${(current.mcp || []).join(', ') || '(yok)'}
@@ -444,6 +490,7 @@ export function projectSnapshot(dir, { maxFiles = 150 } = {}) {
 }
 
 const TR_ASCII = { 'ı': 'i', 'ü': 'u', 'ş': 's', 'ğ': 'g', 'ö': 'o', 'ç': 'c' }
+const agentSlug = (x) => slug(x).replace(/\./g, '-').slice(0, 48)
 const slug = (x) => String(x || '').toLocaleLowerCase('tr')
   .replace(/[ıüşğöç]/g, (ch) => TR_ASCII[ch])
   .normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -482,13 +529,19 @@ export function parseProposal(text, { templates, skillCatalog, mcpCatalog, hookP
   const agents = []
   for (const a of Array.isArray(j.agents) ? j.agents : []) {
     if (!a || typeof a.body !== 'string' || !a.body.trim()) continue
-    const name = slug(a.name).replace(/\./g, '-').slice(0, 48)
+    const name = agentSlug(a.name)
     if (!AGENT_NAME_RE.test(name) || agents.some(x => x.name === name)) { dropped.push(`ajan: ${a.name}`); continue }
     const model = ['sonnet', 'opus', 'haiku'].includes(a.model) ? a.model : 'sonnet'
     if (agents.length < 4) agents.push({ name, content: agentFile({ name, description: a.description || '', model, body: a.body }) })
   }
   const why = {}
-  for (const k of ['claudeMd', 'rules', 'agents', 'mcp', 'skills', 'hooks']) {
+  // Görevlerdeki ajan adı, rol adıyla aynı biçime getirilir ("3D Animatör" → "3d-animator").
+  const planIn = j.plan && typeof j.plan === 'object'
+    ? { ...j.plan, tasks: (Array.isArray(j.plan.tasks) ? j.plan.tasks : []).map(t => ({ ...t, agent: agentSlug(t?.agent) })) }
+    : null
+  const np = normalizePlan(planIn, agents.map(a => a.name))
+  if (np) dropped.push(...np.dropped)
+  for (const k of ['claudeMd', 'rules', 'agents', 'mcp', 'skills', 'hooks', 'plan']) {
     if (typeof j.why?.[k] === 'string' && j.why[k].trim()) why[k] = j.why[k].trim().slice(0, 300)
   }
   const tplIds = new Set(templates.map(t => t.id))
@@ -500,6 +553,7 @@ export function parseProposal(text, { templates, skillCatalog, mcpCatalog, hookP
     mcp: pick(j.mcp, new Set(mcpCatalog.map(m => m.name)), 'MCP', 6),
     skills: pick(j.skills, new Set(skillCatalog.map(s => s.id)), 'skill', 6),
     hookPresets: pick(j.hookPresets, new Set(hookPresets.map(h => h.id)), 'hook', 5),
+    plan: np?.plan || null,
     why,
     dropped,
   }

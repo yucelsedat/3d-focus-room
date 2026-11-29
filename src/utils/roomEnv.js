@@ -1,4 +1,4 @@
-// Proje Ortamı tile'ının ortak sabitleri (EditModal boyut önerisi + RoomEnvTile düzeni).
+// Agent Setups tile'ının ortak sabitleri (EditModal boyut önerisi + RoomEnvTile düzeni).
 // Tile, metin tile'ının sütun ölçüsünü kullanır (MD_COL_PX_W = 640 px = 4 birim);
 // her ayar bölümü bir sütun, sütunlar duvarda yan yana.
 export const ROOMENV_SECTIONS = [
@@ -9,8 +9,11 @@ export const ROOMENV_SECTIONS = [
   { id: 'mcp',      title: 'MCP',        file: 'oturum başına seçim' },
   { id: 'skills',   title: "Skill'ler",  file: '.claude/skills/' },
   { id: 'hooks',    title: "Hook'lar",   file: '.claude/settings.json' },
+  // Ortam onaylandıktan sonra ekip, önericinin planıyla bu sütundan başlar (eski bağımsız MultiAgent tile'ı).
+  { id: 'multiagent', title: 'MultiAgent', file: 'Ajanlar sütunundaki ekip · plan → Başla', span: 1.5 },
 ]
-export const ROOMENV_COLS = ROOMENV_SECTIONS.length
+// Toplam genişlik sütun birimi cinsinden (span'lı sütunlar daha geniş).
+export const ROOMENV_COLS = ROOMENV_SECTIONS.reduce((n, s) => n + (s.span || 1), 0)
 
 // Hazır hook kalıpları — settings.json'a eklenir (kullanıcı görür, düzenler, kaydeder).
 // Focus Room'un kendi Bash koruma kilidi (bash-guard-hook.js) her oturuma zaten

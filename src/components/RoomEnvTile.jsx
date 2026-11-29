@@ -3,13 +3,21 @@ import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { MD_PX_PER_UNIT, MD_COL_PX_W } from '../utils/markdownRender'
 import { ROOMENV_SECTIONS, HOOK_PRESETS, applyHookPreset, applyPresetSelection } from '../utils/roomEnv'
+import AgentCrew from '../agentfloor/AgentCrew'
+import { useMultiAgent } from './multiagent/useMultiAgent'
+import { MultiAgentBody, MultiAgentControls } from './multiagent/MultiAgentBody'
+import { MA_THEME_ROOMENV, MA_KEYFRAMES } from './multiagent/maTheme'
 
-// Proje Ortamı tile'ı: odanın Claude ayarları metin tile'ı gibi yan yana sütunlarda.
-// Fikir · Talimatlar (CLAUDE.md) · Kurallar · MCP · Skill'ler · Hook'lar (settings.json).
+// Agent Setups tile'ı (tip: roomenv): odanın Claude ayarları metin tile'ı gibi yan yana sütunlarda.
+// Fikir · Talimatlar (CLAUDE.md) · Kurallar · Ajanlar · MCP · Skill'ler · Hook'lar · MultiAgent.
 // Fikir sütunu: önerici ajan (POST /api/roomenv/:id/propose) şablon seçip CLAUDE.md yazar,
 // kural/MCP/skill/hook seçer; öneri alanlara KAYDEDİLMEDEN dolar, kullanıcı onaylar.
 // Sunucu: /api/roomenv/:mediaId (GET/PUT) — yazılan yer room-projects/<oda>/ (server/roomEnv.js).
 // "Kaydet ve onayla" = kapının açılması: Oda Projesi / MultiAgent ancak bundan sonra başlar.
+// Önerici en az bir ajan (Ajanlar sütunu) ve onlara görev planı da yazar; plan ortamla
+// kaydedilir ve MultiAgent sütunu yalnız "Başla" ile o planı çalıştırır (mimar yok).
+// MultiAgent sütunu: durumu bu tile'ın id'sine bağlı (/api/multiagent/:id/*, sunucuda
+// içerikte `ma` altında); oda ekibi 3D'de bu tile'ın önünde çalışır.
 
 const C = {
   bg: '#0c0f0f', col: '#111716', line: '#1f2b29', ink: '#e7efe9', mute: '#7d918c',
@@ -28,13 +36,29 @@ const RULE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
 const stop = (e) => e.stopPropagation()
 
+// Yanıtı güvenle oku: arka uç yeniden başlarken (node --watch) vite proxy'si boş gövdeli
+// 5xx döner — r.json() "Unexpected end of JSON input" fırlatırdı. Boş/bozuk gövdede
+// anlaşılır hata; `retryable` → açılış yüklemesi tekrar dener.
+async function readJson(r, fallback) {
+  const text = await r.text()
+  let d = null
+  try { d = text ? JSON.parse(text) : null } catch { /* JSON değil */ }
+  if (r.ok && d) return d
+  const err = new Error(d?.error || (r.status >= 500 && !d
+    ? `Sunucuya ulaşılamadı (HTTP ${r.status}) — yeniden başlıyor olabilir, birazdan tekrar dene.`
+    : fallback))
+  err.retryable = r.status >= 500 && !d
+  throw err
+}
+
 // Sütunlar tile genişliğini eşit paylaşır (önceden eklenmiş dar tile'lar da tüm sütunları taşır);
 // varsayılan boyutta her sütun metin tile sütunu kadardır (MD_COL_PX_W).
-function Column({ section, children, badge, why, accent }) {
+function Column({ section, children, badge, why, accent, last }) {
+  const span = section.span || 1
   return (
     <section style={{
-      flex: `1 1 ${MD_COL_PX_W}px`, minWidth: 0, boxSizing: 'border-box', padding: `${COL_PAD}px`,
-      borderRight: `1px solid ${C.line}`, display: 'flex', flexDirection: 'column', gap: 14, minHeight: 0,
+      flex: `${span} 1 ${MD_COL_PX_W * span}px`, minWidth: 0, boxSizing: 'border-box', padding: `${COL_PAD}px`,
+      borderRight: last ? 'none' : `1px solid ${C.line}`, display: 'flex', flexDirection: 'column', gap: 14, minHeight: 0,
       background: accent ? 'linear-gradient(180deg, rgba(94,234,212,0.06), transparent 40%)' : undefined,
     }}>
       <header style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
@@ -159,6 +183,7 @@ export default function RoomEnvTile({ id, width, height }) {
   const [claudeMd, setClaudeMd] = useState('')
   const [rules, setRules] = useState([])
   const [agents, setAgents] = useState([])
+  const [plan, setPlan] = useState(null)            // { stack, goal, tasks[{id, agent, text, dependsOn, owns}] }
   const [mcp, setMcp] = useState([])
   const [skills, setSkills] = useState([])
   const [settingsText, setSettingsText] = useState('')
@@ -167,6 +192,7 @@ export default function RoomEnvTile({ id, width, height }) {
   const [msg, setMsg] = useState(null)            // { kind: 'ok'|'bad', text }
   const [loadErr, setLoadErr] = useState(null)
   const [roomId, setRoomId] = useState(null)
+  const ma = useMultiAgent(id)
 
   const applyEnv = (env) => {
     setLoaded(env)
@@ -175,6 +201,7 @@ export default function RoomEnvTile({ id, width, height }) {
     setClaudeMd(env.claudeMd || '')
     setRules(env.rules || [])
     setAgents(env.agents || [])
+    setPlan(env.plan || null)
     setMcp(env.mcp || [])
     setSkills(env.skills || [])
     setSettingsText(env.settings || '')
@@ -182,11 +209,18 @@ export default function RoomEnvTile({ id, width, height }) {
 
   useEffect(() => {
     let alive = true
-    fetch(`/api/roomenv/${id}`)
-      .then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.error || 'yüklenemedi'); return d })
-      .then(d => { if (!alive) return; setRoomId(d.roomId); setCatalog(d.catalog); setTemplates(Array.isArray(d.templates) ? d.templates : []); applyEnv(d.env) })
-      .catch(e => alive && setLoadErr(e.message))
-    return () => { alive = false }
+    let timer = null
+    // Sunucu yeniden başlarken (ör. branch geçişi) açılan tile birkaç kez tekrar dener.
+    const load = (attempt) => fetch(`/api/roomenv/${id}`)
+      .then(r => readJson(r, 'yüklenemedi'))
+      .then(d => { if (!alive) return; setLoadErr(null); setRoomId(d.roomId); setCatalog(d.catalog); setTemplates(Array.isArray(d.templates) ? d.templates : []); applyEnv(d.env) })
+      .catch(e => {
+        if (!alive) return
+        if ((e.retryable || e instanceof TypeError) && attempt < 6) { timer = setTimeout(() => load(attempt + 1), 1500); return }
+        setLoadErr(e.message)
+      })
+    load(0)
+    return () => { alive = false; clearTimeout(timer) }
   }, [id])
 
   const settingsError = useMemo(() => {
@@ -207,6 +241,7 @@ export default function RoomEnvTile({ id, width, height }) {
     claudeMd !== loaded.claudeMd || settingsText !== (loaded.settings || '') ||
     JSON.stringify(rules) !== JSON.stringify(loaded.rules || []) ||
     JSON.stringify(agents) !== JSON.stringify(loaded.agents || []) ||
+    JSON.stringify(plan) !== JSON.stringify(loaded.plan || null) ||
     JSON.stringify([...mcp].sort()) !== JSON.stringify([...(loaded.mcp || [])].sort()) ||
     JSON.stringify([...skills].sort()) !== JSON.stringify([...(loaded.skills || [])].sort())
   )
@@ -221,11 +256,11 @@ export default function RoomEnvTile({ id, width, height }) {
     try {
       const r = await fetch(`/api/roomenv/${id}`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idea, claudeMd, rules, agents, mcp, skills, settings: settingsText }),
+        body: JSON.stringify({ idea, claudeMd, rules, agents, mcp, skills, settings: settingsText, plan }),
       })
-      const d = await r.json()
-      if (!r.ok) throw new Error(d.error || 'kaydedilemedi')
+      const d = await readJson(r, 'kaydedilemedi')
       applyEnv(d.env)
+      ma.refresh()   // MultiAgent sütunu yeni planı göstersin
       const s = d.sessions || {}
       const notes = []
       if (s.evicted) notes.push(`${s.evicted} oturum yeni ayarlarla yeniden başlayacak`)
@@ -249,6 +284,7 @@ export default function RoomEnvTile({ id, width, height }) {
     setClaudeMd(p.claudeMd)
     setRules(p.rules || [])
     setAgents(p.agents || [])
+    setPlan(p.plan || null)
     setMcp(p.mcp || [])
     setSkills(p.skills || [])
     setPinned(new Set(p.skills || []))
@@ -270,11 +306,12 @@ export default function RoomEnvTile({ id, width, height }) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idea, model: proposeModel, mode }),
       })
-      const d = await r.json()
-      if (!r.ok) throw new Error(d.error || 'öneri alınamadı')
+      const d = await readJson(r, 'öneri alınamadı')
       applyProposal(d.proposal)
       setProposal({ template: d.proposal.template, dropped: d.proposal.dropped || [], model: d.model, mode: d.mode, quotaPoints: d.quotaPoints })
-      setMsg({ kind: 'ok', text: `${d.mode === 'reassess' ? 'Yeniden değerlendirme' : 'Öneri'} alanlara doldu — incele, düzelt, sonra "Kaydet ve onayla".` })
+      setMsg(!d.proposal.agents?.length || !d.proposal.plan
+        ? { kind: 'bad', text: 'Öneri ajan ya da görev planı içermiyor — fikri biraz netleştirip tekrar öner.' }
+        : { kind: 'ok', text: `${d.mode === 'reassess' ? 'Yeniden değerlendirme' : 'Öneri'} alanlara doldu — ${d.proposal.agents.length} ajan, ${d.proposal.plan.tasks.length} görev. İncele, sonra "Kaydet ve onayla".` })
     } catch (e) {
       setMsg({ kind: 'bad', text: e.message })
     } finally {
@@ -300,12 +337,29 @@ export default function RoomEnvTile({ id, width, height }) {
   }).sort((a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)))
 
   const S = Object.fromEntries(ROOMENV_SECTIONS.map(s => [s.id, s]))
+  // Kaydedilmemiş planın önizlemesi (sunucudaki envManifest'in istemci eşi; yalnız gösterim).
+  const previewManifest = useMemo(() => {
+    if (!plan?.tasks?.length) return null
+    const team = agents.map(a => ({
+      role: a.name, agentProfile: a.name,
+      model: (/^model:\s*(\S+)/m.exec(a.content || '')?.[1] || 'sonnet').replace(/["']/g, ''),
+      tasks: plan.tasks.filter(t => t.agent === a.name).map(t => ({ id: t.id, text: t.text })),
+    })).filter(t => t.tasks.length)
+    if (!team.length) return null
+    return { stack: plan.stack || [], goal: plan.goal, team, maxIterations: plan.tasks.length + 3 }
+  }, [plan, agents])
+  // Sunucu kapısı kayıtlı ortama bakar; kaydedilmemiş değişiklik varken başlatmak,
+  // ekibin ekranda görünenden farklı bir ortamla çalışması demek → istemcide de kilit.
+  const maLocked = !status?.ready ? 'Ortam onaylanmadı — önce soldaki sütunları doldurup "Kaydet ve onayla".'
+    : dirty ? 'Kaydedilmemiş ortam değişikliği var — ekibi kurmadan önce kaydet.' : null
 
   return (
     <mesh position={[0, 0, 0.02]}>
       <planeGeometry args={[w, h]} />
       <meshBasicMaterial transparent opacity={0} depthWrite={false} side={THREE.DoubleSide} />
+      {ma.showCrew && ma.crew.order.length > 0 && <AgentCrew crew={ma.crew} tileWidth={w} mediaId={id} anchor="room-center" />}
       <Html transform position={[0, 0, 0.01]} scale={scaleFactor} style={{ pointerEvents: 'none' }}>
+        <style>{MA_KEYFRAMES}</style>
         <div
           onClick={stop} onPointerDown={stop} onKeyDown={stop} onKeyUp={stop} onWheel={stop}
           style={{
@@ -319,7 +373,7 @@ export default function RoomEnvTile({ id, width, height }) {
             height: HEADER_H, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 22, padding: `0 ${COL_PAD}px`,
             borderBottom: `1px solid ${C.line}`, background: 'linear-gradient(90deg, rgba(94,234,212,0.07), transparent 55%)',
           }}>
-            <span style={{ fontFamily: F.display, fontWeight: 200, fontSize: 40, fontStyle: 'italic', color: C.accent }}>Proje Ortamı</span>
+            <span style={{ fontFamily: F.display, fontWeight: 200, fontSize: 40, fontStyle: 'italic', color: C.accent }}>Agent Setups</span>
             <span style={{ fontFamily: F.mono, fontWeight: 200, fontSize: T.note, color: C.faint }}>
               room-projects/{roomId ?? '…'}/ · yalnız bu odanın ajanları
             </span>
@@ -435,7 +489,7 @@ export default function RoomEnvTile({ id, width, height }) {
                 items={agents} setItems={setAgents} errors={agentErrors} addLabel="+ Rol"
                 makeNew={(n) => ({ name: `rol-${n}`, content: `---\nname: rol-${n}\ndescription: "Ne zaman kullanılır — tek cümle"\nmodel: sonnet\n---\n\nSen bu projenin … uzmanısın.\n\n## Sorumluluklar\n- …\n` })}
                 placeholder={'---\nname: rol-adi\ndescription: "…"\nmodel: sonnet\n---\n\nRolün talimatları'}
-                emptyText="Odaya özel rol profilleri. MultiAgent mimarı ekibi bunlardan kurar (aynı ad global profili geçersiz kılar); Oda Projesi de alt-ajan olarak iş devredebilir."
+                emptyText="Projeyi geliştirecek ekip: bir ya da birden fazla rol. Fikir sütunundaki öneri bunları ve görev planını yazar; MultiAgent sütunu yalnız bu rollerle çalışır."
               />
             </Column>
 
@@ -483,6 +537,17 @@ export default function RoomEnvTile({ id, width, height }) {
               <span style={{ fontFamily: F.mono, fontWeight: 200, fontSize: T.note, color: settingsError ? C.bad : C.faint }}>
                 {settingsError ? `JSON: ${settingsError}` : 'Boş bırakılabilir. Bash koruma kilidi sistem tarafından her zaman eklenir.'}
               </span>
+            </Column>
+
+            {/* 7 — MultiAgent: mimar + ajan ekibi (ortam onaylıyken) */}
+            <Column section={S.multiagent} last accent={ma.running} why={why.plan}
+              badge={ma.uiState === 'running' ? 'çalışıyor' : ma.uiState === 'done' ? 'tamamlandı' : ma.uiState === 'planned' ? 'planlı' : null}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                <MultiAgentControls ma={ma} th={MA_THEME_ROOMENV} />
+              </div>
+              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <MultiAgentBody ma={ma} th={MA_THEME_ROOMENV} locked={ma.running ? null : maLocked} envMode preview={dirty ? previewManifest : null} />
+              </div>
             </Column>
           </div>
         </div>
