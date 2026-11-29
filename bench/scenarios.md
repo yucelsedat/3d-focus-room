@@ -72,3 +72,30 @@ Tile **sohbet** kolları: hedef/mesajlar `chatPromptsFrom` ile başka senaryodan
 `scripts/parity-vscode.mjs` aynı mesajları kullanıcının tam ayarlarıyla çalışan düz
 `claude` sürecine verir. Kalite: `--check-only <dir> --plus` / `--chat3`. Sonuç: `bench/ASAMA10.md`.
 
+
+## 7. Hazır projede değişiklik (Aşama 11) — `change-*`
+
+Plan: `DEGISIKLIK-TURU-PLAN.md`. Soru: koşu bittikten sonraki küçük/orta değişikliklerin
+maliyeti. Aşama 0'da RoomProject sohbet kolu ölçülür; Aşama 4'te aynı mesajlar Agent Setups
+değişiklik turu koluna verilir.
+
+- **Seed:** `bench/fixtures/change-seed/` — bağımlılıksız Pomodoro sayacı (index.html, style.css,
+  app.js, timer.js, 5 testlik `npm test`). `formatTime`'da bilinçli sınır hatası: 10. saniyede
+  `10:010`. Koşu başında oda klasörüne kopyalanıp commit'lenir (ortam dosyalarından sonra).
+- **Mesajlar:** `CHANGE_REQUESTS` (`scripts/bench-scenarios.mjs`), kullanıcı dilinde; kontrol için
+  gereken asgari sözleşme (id, fonksiyon adı) mesajda.
+
+| Senaryo | Mesaj(lar) | Deterministik kontrol |
+|---|---|---|
+| `change-text` | başlık "Odak Sayacı" + ana renk #2f6f4f | `<h1>` metni; style.css'te yeni renk var, eski yok |
+| `change-button` | `add5` butonu + `addMinutes(state, minutes)` + test | HTML id; app.js bağlantısı; 25→30 dk, durum değişmez, `running` korunur; testte geçiyor |
+| `change-bugfix` | "10:10 yerine 10:010 yazıyor" | `formatTime` 610/10/65/1500/59 |
+| `change-feature` | `pomodoro-history` + `today-count` + `history.js` | HTML id; localStorage anahtarı; `addSession` yeni dizi + ISO; `countToday`; testte geçiyor |
+| `change-seq3` | text → button → bugfix, aynı oturum, boşluksuz | üçünün kontrolleri birlikte |
+
+Her senaryoda ortak regresyon: `test/timer.test.js` yerinde (`createTimer`) ve `npm test` 0 ile çıkıyor.
+Sonuç JSON'una `changedFiles` (seed'e göre `git diff --stat`) yazılır.
+
+Kontrolü elle çalıştırma: `node scripts/bench.mjs --check-only <klasör> --change text,button,bugfix,feature`
+(kontrolcü doğrulandı: ham seed'de değişiklik kontrolleri kalır, `npmTest` geçer; elle çözülmüş
+kopyada hepsi geçer; bozulan testte `npmTest` kalır).

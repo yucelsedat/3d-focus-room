@@ -1,0 +1,62 @@
+{
+  "scenario": "change-bugfix",
+  "roomEnv": {
+    "mcp": [],
+    "skills": [],
+    "claudeMdBytes": 65
+  },
+  "label": "a11-rs-r2",
+  "note": "roomsession sohbet — kullanıcı diliyle bildirilen hata",
+  "startedAt": "2026-11-29T20:20:27.010Z",
+  "finishedAt": "2026-11-29T20:20:42.850Z",
+  "durationSec": 16,
+  "mediaId": 1795983627018,
+  "error": null,
+  "tileModel": null,
+  "functional": {
+    "ok": true,
+    "checks": {
+      "bugFixed": true,
+      "seedTestsIntact": true,
+      "npmTest": true
+    }
+  },
+  "changedFiles": [
+    "test/timer.test.js | 3 +++",
+    "timer.js           | 2 +-"
+  ],
+  "verifyFalsePositive": null,
+  "usageDelta": {
+    "roomsession": {
+      "calls": 1,
+      "input": 8,
+      "cacheWrite": 5969,
+      "cacheRead": 51431,
+      "output": 885,
+      "processedTotal": 58293,
+      "quotaPoints": 0.004222,
+      "turns": 4,
+      "coldTurns": 1,
+      "cw1h": 5969,
+      "cw5m": 0,
+      "thinking": 13,
+      "toolResultChars": 2779
+    }
+  },
+  "totals": {
+    "calls": 1,
+    "input": 8,
+    "cacheWrite": 5969,
+    "cacheRead": 51431,
+    "output": 885,
+    "processedTotal": 58293,
+    "quotaPoints": 0.004222,
+    "turns": 4,
+    "coldTurns": 1,
+    "cw1h": 5969,
+    "cw5m": 0,
+    "thinking": 13,
+    "toolResultChars": 2779
+  },
+  "recall": null
+}

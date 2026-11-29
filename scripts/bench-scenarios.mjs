@@ -96,6 +96,49 @@ export const SCENARIOS = {
     chatPromptsFrom: 'roomsession-chat-idlegap',
     note: 'roomsession sohbet — 3 küçük tur, boşluksuz; VS Code kolu ile birebir aynı',
   },
+  // ── Aşama 11 (DEGISIKLIK-TURU-PLAN.md): hazır projeye değişiklik ──────────────
+  // Proje klasörü bench/fixtures/change-seed ile tohumlanır (Pomodoro sayacı, 5 test,
+  // formatTime'da bilinçli sınır hatası). Her mesaj kullanıcı dilinde; deterministik
+  // kontrol için gereken asgari sözleşme (id, fonksiyon adı) mesajın içinde.
+  // Kalite: checkChange (bench.mjs) — değişiklik kriterleri + npm test (regresyon).
+  // Aşama 4'te aynı `changes` metinleri değişiklik turu koluna verilir.
+  'change-text': {
+    tileType: 'roomsession', seed: 'change-seed', gapSec: 0,
+    changes: ['text'],
+    note: 'roomsession sohbet — hazır projede küçük metin/stil değişikliği',
+  },
+  'change-button': {
+    tileType: 'roomsession', seed: 'change-seed', gapSec: 0,
+    changes: ['button'],
+    note: 'roomsession sohbet — hazır projede davranışlı yeni buton + test',
+  },
+  'change-bugfix': {
+    tileType: 'roomsession', seed: 'change-seed', gapSec: 0,
+    changes: ['bugfix'],
+    note: 'roomsession sohbet — kullanıcı diliyle bildirilen hata',
+  },
+  'change-feature': {
+    tileType: 'roomsession', seed: 'change-seed', gapSec: 0,
+    changes: ['feature'],
+    note: 'roomsession sohbet — orta boy özellik (localStorage geçmişi + sayaç)',
+  },
+  'change-seq3': {
+    tileType: 'roomsession', seed: 'change-seed', gapSec: 0,
+    changes: ['text', 'button', 'bugfix'],
+    note: 'roomsession sohbet — 3 küçük değişiklik aynı oturumda arka arkaya',
+  },
+}
+
+// Değişiklik istekleri — change-* senaryolarının mesajları ve kontrol anahtarları.
+export const CHANGE_REQUESTS = {
+  text: "Başlıkta 'Pomodoro' yerine 'Odak Sayacı' yazsın ve sayfanın ana rengi #2f6f4f olsun.",
+  button: "Sayaca '+5 dk' butonu ekle (id'si add5 olsun): tıklayınca kalan süreye 5 dakika eklesin. "
+    + "Mantığı timer.js'e addMinutes(state, minutes) olarak yaz (diğer fonksiyonlar gibi yeni durum döndürsün) ve testini ekle.",
+  bugfix: "Sayaç bazen tuhaf görünüyor: 10:10 olması gereken yerde '10:010' yazıyor. Düzeltir misin?",
+  feature: "Tamamlanan pomodoroları kaydet: süre 0'a inince localStorage'daki 'pomodoro-history' anahtarına "
+    + "(ISO tarih dizgilerinden oluşan bir dizi) bir kayıt eklensin ve sayfanın altında id'si today-count olan alanda "
+    + "bugün tamamlanan pomodoro sayısı görünsün. Saf mantığı history.js'e addSession(history, date) ve "
+    + "countToday(history, now) olarak yaz (addSession yeni dizi döndürsün) ve testlerini ekle.",
 }
 
 // Bir senaryonun sohbet mesajları (chatPromptsFrom: başka senaryonun goal'ü ya da chatPrompts'u).
@@ -103,6 +146,7 @@ export function chatPromptsOf(name) {
   const sc = SCENARIOS[name]
   if (!sc) return null
   if (sc.chatPrompts) return sc.chatPrompts
+  if (sc.changes) return sc.changes.map(k => CHANGE_REQUESTS[k])
   const src = SCENARIOS[sc.chatPromptsFrom]
   if (!src) return null
   return src.chatPrompts || [src.goal]

@@ -1,0 +1,68 @@
+{
+  "scenario": "change-feature",
+  "roomEnv": {
+    "mcp": [],
+    "skills": [],
+    "claudeMdBytes": 65
+  },
+  "label": "a11-rs-r2",
+  "note": "roomsession sohbet — orta boy özellik (localStorage geçmişi + sayaç)",
+  "startedAt": "2026-11-29T20:19:42.298Z",
+  "finishedAt": "2026-11-29T20:20:18.658Z",
+  "durationSec": 36,
+  "mediaId": 1795983582305,
+  "error": null,
+  "tileModel": null,
+  "functional": {
+    "ok": true,
+    "checks": {
+      "featHtml": true,
+      "featStorage": true,
+      "featLogic": true,
+      "featTest": true,
+      "seedTestsIntact": true,
+      "npmTest": true
+    }
+  },
+  "changedFiles": [
+    "app.js               | 22 ++++++++++++++++++++++",
+    "history.js           | 36 ++++++++++++++++++++++++++++++++++++",
+    "index.html           |  1 +",
+    "style.css            | 11 +++++++++++",
+    "test/history.test.js | 58 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
+  ],
+  "verifyFalsePositive": null,
+  "usageDelta": {
+    "roomsession": {
+      "calls": 1,
+      "input": 6,
+      "cacheWrite": 9146,
+      "cacheRead": 39253,
+      "output": 3739,
+      "processedTotal": 52144,
+      "quotaPoints": 0.011316,
+      "turns": 3,
+      "coldTurns": 1,
+      "cw1h": 9146,
+      "cw5m": 0,
+      "thinking": 287,
+      "toolResultChars": 5736
+    }
+  },
+  "totals": {
+    "calls": 1,
+    "input": 6,
+    "cacheWrite": 9146,
+    "cacheRead": 39253,
+    "output": 3739,
+    "processedTotal": 52144,
+    "quotaPoints": 0.011316,
+    "turns": 3,
+    "coldTurns": 1,
+    "cw1h": 9146,
+    "cw5m": 0,
+    "thinking": 287,
+    "toolResultChars": 5736
+  },
+  "recall": null
+}
