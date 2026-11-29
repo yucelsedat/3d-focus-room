@@ -34,6 +34,21 @@ const RULE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
 const stop = (e) => e.stopPropagation()
 
+// Yanıtı güvenle oku: arka uç yeniden başlarken (node --watch) vite proxy'si boş gövdeli
+// 5xx döner — r.json() "Unexpected end of JSON input" fırlatırdı. Boş/bozuk gövdede
+// anlaşılır hata; `retryable` → açılış yüklemesi tekrar dener.
+async function readJson(r, fallback) {
+  const text = await r.text()
+  let d = null
+  try { d = text ? JSON.parse(text) : null } catch { /* JSON değil */ }
+  if (r.ok && d) return d
+  const err = new Error(d?.error || (r.status >= 500 && !d
+    ? `Sunucuya ulaşılamadı (HTTP ${r.status}) — yeniden başlıyor olabilir, birazdan tekrar dene.`
+    : fallback))
+  err.retryable = r.status >= 500 && !d
+  throw err
+}
+
 // Sütunlar tile genişliğini eşit paylaşır (önceden eklenmiş dar tile'lar da tüm sütunları taşır);
 // varsayılan boyutta her sütun metin tile sütunu kadardır (MD_COL_PX_W).
 function Column({ section, children, badge, why, accent, last }) {
@@ -190,11 +205,18 @@ export default function RoomEnvTile({ id, width, height }) {
 
   useEffect(() => {
     let alive = true
-    fetch(`/api/roomenv/${id}`)
-      .then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.error || 'yüklenemedi'); return d })
-      .then(d => { if (!alive) return; setRoomId(d.roomId); setCatalog(d.catalog); setTemplates(Array.isArray(d.templates) ? d.templates : []); applyEnv(d.env) })
-      .catch(e => alive && setLoadErr(e.message))
-    return () => { alive = false }
+    let timer = null
+    // Sunucu yeniden başlarken (ör. branch geçişi) açılan tile birkaç kez tekrar dener.
+    const load = (attempt) => fetch(`/api/roomenv/${id}`)
+      .then(r => readJson(r, 'yüklenemedi'))
+      .then(d => { if (!alive) return; setLoadErr(null); setRoomId(d.roomId); setCatalog(d.catalog); setTemplates(Array.isArray(d.templates) ? d.templates : []); applyEnv(d.env) })
+      .catch(e => {
+        if (!alive) return
+        if ((e.retryable || e instanceof TypeError) && attempt < 6) { timer = setTimeout(() => load(attempt + 1), 1500); return }
+        setLoadErr(e.message)
+      })
+    load(0)
+    return () => { alive = false; clearTimeout(timer) }
   }, [id])
 
   const settingsError = useMemo(() => {
@@ -231,8 +253,7 @@ export default function RoomEnvTile({ id, width, height }) {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idea, claudeMd, rules, agents, mcp, skills, settings: settingsText }),
       })
-      const d = await r.json()
-      if (!r.ok) throw new Error(d.error || 'kaydedilemedi')
+      const d = await readJson(r, 'kaydedilemedi')
       applyEnv(d.env)
       const s = d.sessions || {}
       const notes = []
@@ -278,8 +299,7 @@ export default function RoomEnvTile({ id, width, height }) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idea, model: proposeModel, mode }),
       })
-      const d = await r.json()
-      if (!r.ok) throw new Error(d.error || 'öneri alınamadı')
+      const d = await readJson(r, 'öneri alınamadı')
       applyProposal(d.proposal)
       setProposal({ template: d.proposal.template, dropped: d.proposal.dropped || [], model: d.model, mode: d.mode, quotaPoints: d.quotaPoints })
       setMsg({ kind: 'ok', text: `${d.mode === 'reassess' ? 'Yeniden değerlendirme' : 'Öneri'} alanlara doldu — incele, düzelt, sonra "Kaydet ve onayla".` })
