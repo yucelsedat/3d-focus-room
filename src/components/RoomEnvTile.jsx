@@ -3,13 +3,19 @@ import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { MD_PX_PER_UNIT, MD_COL_PX_W } from '../utils/markdownRender'
 import { ROOMENV_SECTIONS, HOOK_PRESETS, applyHookPreset, applyPresetSelection } from '../utils/roomEnv'
+import AgentCrew from '../agentfloor/AgentCrew'
+import { useMultiAgent } from './multiagent/useMultiAgent'
+import { MultiAgentBody, MultiAgentControls } from './multiagent/MultiAgentBody'
+import { MA_THEME_ROOMENV, MA_KEYFRAMES } from './multiagent/maTheme'
 
 // Proje Ortamı tile'ı: odanın Claude ayarları metin tile'ı gibi yan yana sütunlarda.
-// Fikir · Talimatlar (CLAUDE.md) · Kurallar · MCP · Skill'ler · Hook'lar (settings.json).
+// Fikir · Talimatlar (CLAUDE.md) · Kurallar · Ajanlar · MCP · Skill'ler · Hook'lar · MultiAgent.
 // Fikir sütunu: önerici ajan (POST /api/roomenv/:id/propose) şablon seçip CLAUDE.md yazar,
 // kural/MCP/skill/hook seçer; öneri alanlara KAYDEDİLMEDEN dolar, kullanıcı onaylar.
 // Sunucu: /api/roomenv/:mediaId (GET/PUT) — yazılan yer room-projects/<oda>/ (server/roomEnv.js).
 // "Kaydet ve onayla" = kapının açılması: Oda Projesi / MultiAgent ancak bundan sonra başlar.
+// MultiAgent sütunu: durumu bu tile'ın id'sine bağlı (/api/multiagent/:id/*, sunucuda
+// içerikte `ma` altında); oda ekibi 3D'de bu tile'ın önünde çalışır.
 
 const C = {
   bg: '#0c0f0f', col: '#111716', line: '#1f2b29', ink: '#e7efe9', mute: '#7d918c',
@@ -30,11 +36,12 @@ const stop = (e) => e.stopPropagation()
 
 // Sütunlar tile genişliğini eşit paylaşır (önceden eklenmiş dar tile'lar da tüm sütunları taşır);
 // varsayılan boyutta her sütun metin tile sütunu kadardır (MD_COL_PX_W).
-function Column({ section, children, badge, why, accent }) {
+function Column({ section, children, badge, why, accent, last }) {
+  const span = section.span || 1
   return (
     <section style={{
-      flex: `1 1 ${MD_COL_PX_W}px`, minWidth: 0, boxSizing: 'border-box', padding: `${COL_PAD}px`,
-      borderRight: `1px solid ${C.line}`, display: 'flex', flexDirection: 'column', gap: 14, minHeight: 0,
+      flex: `${span} 1 ${MD_COL_PX_W * span}px`, minWidth: 0, boxSizing: 'border-box', padding: `${COL_PAD}px`,
+      borderRight: last ? 'none' : `1px solid ${C.line}`, display: 'flex', flexDirection: 'column', gap: 14, minHeight: 0,
       background: accent ? 'linear-gradient(180deg, rgba(94,234,212,0.06), transparent 40%)' : undefined,
     }}>
       <header style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
@@ -167,6 +174,7 @@ export default function RoomEnvTile({ id, width, height }) {
   const [msg, setMsg] = useState(null)            // { kind: 'ok'|'bad', text }
   const [loadErr, setLoadErr] = useState(null)
   const [roomId, setRoomId] = useState(null)
+  const ma = useMultiAgent(id)
 
   const applyEnv = (env) => {
     setLoaded(env)
@@ -300,12 +308,18 @@ export default function RoomEnvTile({ id, width, height }) {
   }).sort((a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)))
 
   const S = Object.fromEntries(ROOMENV_SECTIONS.map(s => [s.id, s]))
+  // Sunucu kapısı kayıtlı ortama bakar; kaydedilmemiş değişiklik varken başlatmak,
+  // ekibin ekranda görünenden farklı bir ortamla çalışması demek → istemcide de kilit.
+  const maLocked = !status?.ready ? 'Ortam onaylanmadı — önce soldaki sütunları doldurup "Kaydet ve onayla".'
+    : dirty ? 'Kaydedilmemiş ortam değişikliği var — ekibi kurmadan önce kaydet.' : null
 
   return (
     <mesh position={[0, 0, 0.02]}>
       <planeGeometry args={[w, h]} />
       <meshBasicMaterial transparent opacity={0} depthWrite={false} side={THREE.DoubleSide} />
+      {ma.showCrew && ma.crew.order.length > 0 && <AgentCrew crew={ma.crew} tileWidth={w} mediaId={id} />}
       <Html transform position={[0, 0, 0.01]} scale={scaleFactor} style={{ pointerEvents: 'none' }}>
+        <style>{MA_KEYFRAMES}</style>
         <div
           onClick={stop} onPointerDown={stop} onKeyDown={stop} onKeyUp={stop} onWheel={stop}
           style={{
@@ -483,6 +497,17 @@ export default function RoomEnvTile({ id, width, height }) {
               <span style={{ fontFamily: F.mono, fontWeight: 200, fontSize: T.note, color: settingsError ? C.bad : C.faint }}>
                 {settingsError ? `JSON: ${settingsError}` : 'Boş bırakılabilir. Bash koruma kilidi sistem tarafından her zaman eklenir.'}
               </span>
+            </Column>
+
+            {/* 7 — MultiAgent: mimar + ajan ekibi (ortam onaylıyken) */}
+            <Column section={S.multiagent} last accent={ma.running}
+              badge={ma.uiState === 'running' ? 'çalışıyor' : ma.uiState === 'done' ? 'tamamlandı' : ma.uiState === 'planned' ? 'planlı' : null}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                <MultiAgentControls ma={ma} th={MA_THEME_ROOMENV} />
+              </div>
+              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <MultiAgentBody ma={ma} th={MA_THEME_ROOMENV} locked={ma.running ? null : maLocked} />
+              </div>
             </Column>
           </div>
         </div>

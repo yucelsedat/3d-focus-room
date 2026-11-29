@@ -111,8 +111,9 @@ export function EditModal() {
       .catch(() => {})
   }, [activeTab])
 
-  // Proje ortamı durumu (R modalı): Oda Projesi / MultiAgent ortam onaylanmadan
-  // oluşturulamaz (sunucu 409 ENV_REQUIRED) — burada önceden gösterilir.
+  // Proje ortamı durumu (R modalı): Oda Projesi ortam onaylanmadan oluşturulamaz
+  // (sunucu 409 ENV_REQUIRED) — burada önceden gösterilir. MultiAgent artık Proje
+  // Ortamı tile'ının sütunu; kapısı orada.
   const [roomEnvStatus, setRoomEnvStatus] = useState(null)
   useEffect(() => {
     if (!activeModal || modalKind !== 'agents') return
@@ -121,7 +122,7 @@ export function EditModal() {
       .then(setRoomEnvStatus)
       .catch(() => setRoomEnvStatus(null))
   }, [activeModal, modalKind])
-  const envBlocked = (activeTab === 'roomsession' || activeTab === 'multiagent') && !loopEditMode && roomEnvStatus && !roomEnvStatus.ready
+  const envBlocked = activeTab === 'roomsession' && !loopEditMode && roomEnvStatus && !roomEnvStatus.ready
 
   // Markdown: h=5 sabit, içerik tile ile aynı düzende ölçülüp kaç sütun gerektiği hesaplanır → w=nCols*4 (4 geniş × 5 yüksek sütun)
   const MD_H = 5                                  // sabit 3D yükseklik
@@ -145,17 +146,18 @@ export function EditModal() {
     { id: 'header',      kind: 'media',  label: '🔤 Başlık',      size: [4, 1] },
     { id: 'sticky',      kind: 'media',  label: '🗒 Sticky Not',  size: [4, 4] },
     { id: 'defter',      kind: 'media',  label: '📒 Defter',      size: [DEFTER_W, DEFTER_H] },
-    // Proje Ortamı: metin tile'ı gibi 4 birimlik 5 sütun (talimat · kural · MCP · skill · hook).
+    // Proje Ortamı: metin tile'ı gibi 4 birimlik sütunlar (fikir · talimat · kural · ajan · MCP ·
+    // skill · hook · MultiAgent). MultiAgent ayrı tile olarak eklenmez (eskiler çalışır).
     { id: 'roomenv',     kind: 'agents', label: '🧰 Proje Ortamı', size: [ROOMENV_W, ROOMENV_H] },
     { id: 'session',     kind: 'agents', label: '🤖 Session',     size: [6, 4] },
     { id: 'roomchat',    kind: 'agents', label: '🧠 RoomChat',    size: [6, 4] },
     { id: 'roomsession', kind: 'agents', label: '🏗 RoomProject', size: [6, 4] },
     { id: 'projectview', kind: 'agents', label: '🖥 ProjectView', size: [3, 1] },
     { id: 'bluprint',    kind: 'agents', label: '📐 Blueprint',   size: [6, 4] },
-    { id: 'multiagent',  kind: 'agents', label: '🤝 MultiAgent',  size: [6, 4] },
     { id: 'slide',       kind: 'agents', label: '🎯 Slayt',       size: [8.89, 5] },
   ]
-  const AGENT_TYPES = new Set(TABS.filter(t => t.kind === 'agents').map(t => t.id))
+  // 'multiagent': sekmesi kalktı ama odalardaki eski tile'lar R listesinde görünmeye devam etsin.
+  const AGENT_TYPES = new Set([...TABS.filter(t => t.kind === 'agents').map(t => t.id), 'multiagent'])
   const kind = loopEditMode ? 'agents' : modalKind
   const visibleTabs = TABS.filter(t => t.kind === kind)
   const selectTab = (t) => {
@@ -597,36 +599,6 @@ export function EditModal() {
         closeModal()
         setWidth(3)
         setHeight(1)
-      } catch (err) {
-        alert(err.message)
-      } finally {
-        setLoading(false)
-        setLoadingStep('')
-      }
-      return
-    }
-
-    if (activeTab === 'multiagent') {
-      setLoading(true)
-      setLoadingStep('saving')
-      try {
-        const r = await fetch('/api/multiagent', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            tileId: selectedTile.id,
-            width,
-            height,
-            position: JSON.stringify(selectedTile.position),
-            rotation: JSON.stringify(selectedTile.rotation),
-          })
-        })
-        const d = await r.json()
-        if (!r.ok) throw new Error(d.error || 'MultiAgent tile oluşturulamadı')
-        addMedia(d)
-        closeModal()
-        setWidth(6)
-        setHeight(4)
       } catch (err) {
         alert(err.message)
       } finally {
@@ -1544,8 +1516,9 @@ export function EditModal() {
             <div style={s.inputGroup}>
               <p style={{ color: '#5eead4', fontSize: '13px', margin: '0 0 6px', fontWeight: 600 }}>🧰 Proje Ortamı (odaya özel Claude ayarları)</p>
               <p style={{ color: '#777', fontSize: '11px', margin: 0, lineHeight: 1.5 }}>
-                Bu odanın ajanlarının (RoomProject, MultiAgent) kullanacağı <b>CLAUDE.md</b>, <b>kurallar</b>, <b>MCP sunucuları</b>,
-                <b> skill'ler</b> ve <b>hook'lar</b>. Ayarlar metin tile'ı gibi yan yana sütunlar halinde duvara eklenir ve
+                Bu odanın ajanlarının (RoomProject, MultiAgent) kullanacağı <b>CLAUDE.md</b>, <b>kurallar</b>, <b>rol profilleri</b>,
+                <b> MCP sunucuları</b>, <b>skill'ler</b> ve <b>hook'lar</b>; en sağda <b>MultiAgent</b> sütunu — ortam onaylanınca
+                proje fikrini yazarsın, mimar ekibi kurar, ekip hedef doğrulanana kadar projeyi otonom geliştirir. Ayarlar metin tile'ı gibi yan yana sütunlar halinde duvara eklenir ve
                 odanın proje klasörüne (room-projects/&lt;oda&gt;/) Claude Code'un kendi düzeninde yazılır — klasörü
                 terminalde açtığında da aynısı yüklenir. Oda ajanları global ayarlarını değil <b>yalnız bunları</b> görür.
                 Ortam onaylanmadan bu odada RoomProject ve MultiAgent başlatılamaz. Oda başına bir tane.
@@ -1561,20 +1534,6 @@ export function EditModal() {
               <p style={{ color: '#f87171', fontSize: '12px', margin: 0, lineHeight: 1.5 }}>
                 ⛔ Bu odanın proje ortamı hazır değil: {roomEnvStatus.missing.join('; ')}.
                 Önce <b>🧰 Proje Ortamı</b> tile'ını {roomEnvStatus.hasTile ? '' : 'ekleyip '}ayarları <b>Kaydet ve onayla</b>.
-              </p>
-            </div>
-          )}
-
-          {/* MultiAgent */}
-          {activeTab === 'multiagent' && (
-            <div style={s.inputGroup}>
-              <p style={{ color: '#c084fc', fontSize: '13px', margin: '0 0 6px', fontWeight: 600 }}>🤝 MultiAgent (mimar + ajan ekibi)</p>
-              <p style={{ color: '#777', fontSize: '11px', margin: 0, lineHeight: 1.5 }}>
-                Bu tile'a bir <b>proje fikri</b> yazarsın; <b>mimar</b> (opus, tek sefer) teknoloji stack'ini ve ajan ekibini belirler.
-                Başlattığında <b>orkestratör</b> her iterasyonda sıradaki görevi seçer, ilgili <b>worker ajan</b> kendi izole
-                oturumunda görevi yapar, bağımsız <b>doğrulayıcı</b> hedefi denetler. Proje odanın klasöründe
-                (room-projects/&lt;oda&gt;/) geliştirilir; kesilirse kaldığı yerden devam eder (Recall).
-                Fikir girişi tile'ın kendi içindedir — burada sadece tile'ı oluştur.
               </p>
             </div>
           )}
