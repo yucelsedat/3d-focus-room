@@ -6,6 +6,7 @@ import { useSpeechToText } from '../hooks/useSpeechToText'
 import { loadRoom } from '../utils/loadRoom'
 import { pasteRichTextAsMarkdown } from '../utils/richTextToMarkdown'
 import { mdTileWidth, MD_PX_PER_UNIT, MD_COL_PX_W } from '../utils/markdownRender'
+import { ROOMENV_COLS } from '../utils/roomEnv'
 import { NotebookShelfMenu } from './canvas/NotebookShelf'
 import EffortPicker from './EffortPicker'
 import ModelOptions from './ModelOptions'
@@ -110,12 +111,27 @@ export function EditModal() {
       .catch(() => {})
   }, [activeTab])
 
+  // Proje ortamı durumu (R modalı): Oda Projesi / MultiAgent ortam onaylanmadan
+  // oluşturulamaz (sunucu 409 ENV_REQUIRED) — burada önceden gösterilir.
+  const [roomEnvStatus, setRoomEnvStatus] = useState(null)
+  useEffect(() => {
+    if (!activeModal || modalKind !== 'agents') return
+    fetch('/api/roomenv-status')
+      .then(r => r.json())
+      .then(setRoomEnvStatus)
+      .catch(() => setRoomEnvStatus(null))
+  }, [activeModal, modalKind])
+  const envBlocked = (activeTab === 'roomsession' || activeTab === 'multiagent') && !loopEditMode && roomEnvStatus && !roomEnvStatus.ready
+
   // Markdown: h=5 sabit, içerik tile ile aynı düzende ölçülüp kaç sütun gerektiği hesaplanır → w=nCols*4 (4 geniş × 5 yüksek sütun)
   const MD_H = 5                                  // sabit 3D yükseklik
   const MD_COL_W = MD_COL_PX_W / MD_PX_PER_UNIT   // = 640/160 = 4 birim/sütun
   // Defter tile: metin tile'ının bir sütunu kadar (4 geniş × 5 yüksek)
   const DEFTER_W = MD_COL_W
   const DEFTER_H = MD_H
+  // Proje Ortamı tile: metin tile sütunlarıyla aynı ölçü, ROOMENV_COLS sütun yan yana
+  const ROOMENV_W = MD_COL_W * ROOMENV_COLS
+  const ROOMENV_H = MD_H
 
   // Sekmeler iki modala ayrılır: E → medya, R → ajanlar (kodlama / proje tile'ları).
   // size: sekmeye geçince önerilen tile boyutu (yoksa boyut korunur).
@@ -129,6 +145,8 @@ export function EditModal() {
     { id: 'header',      kind: 'media',  label: '🔤 Başlık',      size: [4, 1] },
     { id: 'sticky',      kind: 'media',  label: '🗒 Sticky Not',  size: [4, 4] },
     { id: 'defter',      kind: 'media',  label: '📒 Defter',      size: [DEFTER_W, DEFTER_H] },
+    // Proje Ortamı: metin tile'ı gibi 4 birimlik 5 sütun (talimat · kural · MCP · skill · hook).
+    { id: 'roomenv',     kind: 'agents', label: '🧰 Proje Ortamı', size: [ROOMENV_W, ROOMENV_H] },
     { id: 'session',     kind: 'agents', label: '🤖 Session',     size: [6, 4] },
     { id: 'roomchat',    kind: 'agents', label: '🧠 RoomChat',    size: [6, 4] },
     { id: 'roomsession', kind: 'agents', label: '🏗 RoomProject', size: [6, 4] },
@@ -457,6 +475,34 @@ export function EditModal() {
         closeModal()
         setWidth(6)
         setHeight(4)
+      } catch (err) {
+        alert(err.message)
+      } finally {
+        setLoading(false)
+        setLoadingStep('')
+      }
+      return
+    }
+
+    if (activeTab === 'roomenv') {
+      setLoading(true)
+      setLoadingStep('saving')
+      try {
+        const r = await fetch('/api/roomenv', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tileId: selectedTile.id,
+            width,
+            height,
+            position: JSON.stringify(selectedTile.position),
+            rotation: JSON.stringify(selectedTile.rotation),
+          })
+        })
+        const d = await r.json()
+        if (!r.ok) throw new Error(d.error || 'Proje Ortamı tile oluşturulamadı')
+        addMedia(d)
+        closeModal()
       } catch (err) {
         alert(err.message)
       } finally {
@@ -1002,8 +1048,8 @@ export function EditModal() {
                 <div style={s.mediaItem}>
                   <div style={{ flex: 1, marginRight: '10px' }}>
                     <span style={s.mediaItemLabel}>
-                      {m.type === 'video' ? '🎬' : m.type === 'youtube' ? '▶️' : m.type === 'markdown' ? '📝' : m.type === 'canvas' ? '🎨' : m.type === 'session' ? '🤖' : m.type === 'roomchat' ? '🧠' : m.type === 'roomsession' ? '🏗' : m.type === 'projectview' ? '🖥' : m.type === 'bluprint' ? '📐' : m.type === 'multiagent' ? '🤝' : m.type === 'defter' ? '📒' : m.type === 'sticky' ? '🗒' : m.type === 'header' ? '🔤' : '🖼'}{' '}
-                      {m.type === 'youtube' ? 'YouTube Video' : m.type === 'markdown' ? 'Metin' : m.type === 'canvas' ? 'Canvas' : m.type === 'session' ? 'AI Session' : m.type === 'roomchat' ? 'Oda Sohbeti' : m.type === 'roomsession' ? 'Oda Projesi' : m.type === 'projectview' ? 'ProjectView' : m.type === 'bluprint' ? 'Blueprint' : m.type === 'multiagent' ? 'MultiAgent' : m.type === 'defter' ? 'Defter' : m.type === 'sticky' ? 'Sticky Not' : m.type === 'header' ? 'Başlık' : (m.url || '').split('/').pop()}
+                      {m.type === 'video' ? '🎬' : m.type === 'youtube' ? '▶️' : m.type === 'markdown' ? '📝' : m.type === 'canvas' ? '🎨' : m.type === 'session' ? '🤖' : m.type === 'roomchat' ? '🧠' : m.type === 'roomsession' ? '🏗' : m.type === 'projectview' ? '🖥' : m.type === 'bluprint' ? '📐' : m.type === 'multiagent' ? '🤝' : m.type === 'roomenv' ? '🧰' : m.type === 'defter' ? '📒' : m.type === 'sticky' ? '🗒' : m.type === 'header' ? '🔤' : '🖼'}{' '}
+                      {m.type === 'youtube' ? 'YouTube Video' : m.type === 'markdown' ? 'Metin' : m.type === 'canvas' ? 'Canvas' : m.type === 'session' ? 'AI Session' : m.type === 'roomchat' ? 'Oda Sohbeti' : m.type === 'roomsession' ? 'Oda Projesi' : m.type === 'projectview' ? 'ProjectView' : m.type === 'bluprint' ? 'Blueprint' : m.type === 'multiagent' ? 'MultiAgent' : m.type === 'roomenv' ? 'Proje Ortamı' : m.type === 'defter' ? 'Defter' : m.type === 'sticky' ? 'Sticky Not' : m.type === 'header' ? 'Başlık' : (m.url || '').split('/').pop()}
                     </span>
                     <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
                       <label style={{ fontSize: '11px', color: '#888', display: 'flex', alignItems: 'center' }}>
@@ -1493,6 +1539,32 @@ export function EditModal() {
             </div>
           )}
 
+          {/* Proje Ortamı */}
+          {activeTab === 'roomenv' && (
+            <div style={s.inputGroup}>
+              <p style={{ color: '#5eead4', fontSize: '13px', margin: '0 0 6px', fontWeight: 600 }}>🧰 Proje Ortamı (odaya özel Claude ayarları)</p>
+              <p style={{ color: '#777', fontSize: '11px', margin: 0, lineHeight: 1.5 }}>
+                Bu odanın ajanlarının (RoomProject, MultiAgent) kullanacağı <b>CLAUDE.md</b>, <b>kurallar</b>, <b>MCP sunucuları</b>,
+                <b> skill'ler</b> ve <b>hook'lar</b>. Ayarlar metin tile'ı gibi yan yana sütunlar halinde duvara eklenir ve
+                odanın proje klasörüne (room-projects/&lt;oda&gt;/) Claude Code'un kendi düzeninde yazılır — klasörü
+                terminalde açtığında da aynısı yüklenir. Oda ajanları global ayarlarını değil <b>yalnız bunları</b> görür.
+                Ortam onaylanmadan bu odada RoomProject ve MultiAgent başlatılamaz. Oda başına bir tane.
+              </p>
+              {roomEnvStatus?.hasTile && (
+                <p style={{ color: '#f59e0b', fontSize: '11px', margin: '8px 0 0' }}>⚠ Bu odada zaten bir Proje Ortamı tile'ı var.</p>
+              )}
+            </div>
+          )}
+
+          {envBlocked && (
+            <div style={{ ...s.inputGroup, border: '1px solid #7f1d1d', background: 'rgba(248,113,113,0.08)', borderRadius: '8px', padding: '10px 12px' }}>
+              <p style={{ color: '#f87171', fontSize: '12px', margin: 0, lineHeight: 1.5 }}>
+                ⛔ Bu odanın proje ortamı hazır değil: {roomEnvStatus.missing.join('; ')}.
+                Önce <b>🧰 Proje Ortamı</b> tile'ını {roomEnvStatus.hasTile ? '' : 'ekleyip '}ayarları <b>Kaydet ve onayla</b>.
+              </p>
+            </div>
+          )}
+
           {/* MultiAgent */}
           {activeTab === 'multiagent' && (
             <div style={s.inputGroup}>
@@ -1650,7 +1722,7 @@ export function EditModal() {
           )}
 
           {/* URL input */}
-          {activeTab !== 'markdown' && activeTab !== 'canvas' && activeTab !== 'header' && activeTab !== 'sticky' && activeTab !== 'session' && activeTab !== 'roomchat' && activeTab !== 'roomsession' && activeTab !== 'projectview' && activeTab !== 'bluprint' && activeTab !== 'slide' && activeTab !== 'defter' && (
+          {activeTab !== 'markdown' && activeTab !== 'canvas' && activeTab !== 'header' && activeTab !== 'sticky' && activeTab !== 'session' && activeTab !== 'roomchat' && activeTab !== 'roomsession' && activeTab !== 'projectview' && activeTab !== 'bluprint' && activeTab !== 'slide' && activeTab !== 'defter' && activeTab !== 'multiagent' && activeTab !== 'roomenv' && (
           <div style={s.inputGroup}>
             <label style={s.label}>
               {activeTab === 'image' ? 'Resim Linki' : activeTab === 'video' ? 'Video Linki' : activeTab === 'embed' ? 'Site URL' : 'YouTube Linki (veya iframe)'}
@@ -1679,7 +1751,7 @@ export function EditModal() {
           )}
 
           {/* File input */}
-          {activeTab !== 'youtube' && activeTab !== 'markdown' && activeTab !== 'embed' && activeTab !== 'canvas' && activeTab !== 'header' && activeTab !== 'sticky' && activeTab !== 'session' && activeTab !== 'roomchat' && activeTab !== 'roomsession' && activeTab !== 'projectview' && activeTab !== 'bluprint' && activeTab !== 'slide' && activeTab !== 'defter' && (
+          {activeTab !== 'youtube' && activeTab !== 'markdown' && activeTab !== 'embed' && activeTab !== 'canvas' && activeTab !== 'header' && activeTab !== 'sticky' && activeTab !== 'session' && activeTab !== 'roomchat' && activeTab !== 'roomsession' && activeTab !== 'projectview' && activeTab !== 'bluprint' && activeTab !== 'slide' && activeTab !== 'defter' && activeTab !== 'multiagent' && activeTab !== 'roomenv' && (
             <div style={s.inputGroup}>
               <label style={s.label}>
                 {activeTab === 'image' ? 'veya Dosya Seç' : 'veya Video Dosyası Seç'}
@@ -1764,7 +1836,7 @@ export function EditModal() {
           <button style={s.cancelBtn} onClick={closeModal}>İptal</button>
           {/* Defter listeden seçilince eklenir; Uygula yalnızca eklenirken durumu gösterir */}
           {(activeTab !== 'defter' || loading) && (
-            <button style={s.applyBtn} onClick={handleApply} disabled={loading}>
+            <button style={{ ...s.applyBtn, opacity: envBlocked ? 0.45 : 1 }} onClick={handleApply} disabled={loading || envBlocked}>
               {loading ? loadingLabel : loopEditMode ? 'Kaydet' : 'Uygula'}
             </button>
           )}

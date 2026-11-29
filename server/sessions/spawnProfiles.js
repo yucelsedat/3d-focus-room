@@ -182,6 +182,25 @@ export const ONESHOT = {
     ],
   },
 
+  // Proje Ortamı önericisi: fikir → CLAUDE.md + kural/MCP/skill/hook önerisi (JSON).
+  // Araçsız (--tools ""), MCP'siz, izole; bağlam = sistem yönergesi + katalog. Tek tur.
+  'roomenv-propose': {
+    usageType: 'roomenv-propose',
+    env: TTL_5M,
+    build: ({ model, systemPrompt, prompt }, ctx) => [
+      ...PRINT_STREAM, '--max-turns', '2',
+      '--model', cliModel(model || 'sonnet'),
+      '--tools', '',
+      STABLE_PREFIX,
+      NO_PERSIST,
+      ...ctx.mcpArgs('architect'),
+      '--append-system-prompt', systemPrompt,
+      ...ISOLATE_FULL, ...effortArgs('medium'),
+      SKIP_PERMS,
+      prompt,
+    ],
+  },
+
   // Blueprint spec üretimi (reconstruct vb. skill).
   'bluprint-build': {
     usageType: 'bluprint-build',
@@ -212,16 +231,31 @@ export function oneShot(name, opts, ctx) {
 // loopTtl (deney anahtarı, Aşama 3 TTL A/B): roomsession/multiagent için
 //   '5m' (varsayılan, Faz 2 kararı) · '1h' (ana konuşma 1 saat, subagent'lar 5 dk) ·
 //   'default' (env yok → abonelikte ana konuşma 1 saat). server.js FOCUS_ROOM_LOOP_TTL'den verir.
-export function persistent({ tile, settings = {}, sys, maxTurns, tools, maxBudgetUsd, sessionId, loopTtl }, ctx) {
+// roomEnv (oda proje ortamı, server/roomEnv.js): { mcpArgs, skills, mcp } — verilince
+//   oturum YALNIZ odanın ayarlarıyla koşar: --setting-sources project,local (global
+//   CLAUDE.md/skill/eklenti/hook girmez), MCP = odanın seçtikleri, skill = odada skill
+//   seçiliyse açık (tile anahtarı açıkça kapatmadıysa). Kısıtlı tool setine Skill (skill
+//   varsa) ve ToolSearch (MCP varsa — ertelenmiş MCP araçlarının şeması için) eklenir:
+//   --tools yalnız yerleşik araçları kısar, MCP araçlarını değil.
+//   Verilmezse argv eskisiyle birebir aynı (scripts/verify-spawn-argv.mjs).
+export function persistent({ tile, settings = {}, sys, maxTurns, tools, maxBudgetUsd, sessionId, loopTtl, roomEnv }, ctx) {
   const def = PERSISTENT_DEFAULTS[tile] || { skills: true, effort: null }
-  const skills = typeof settings.skills === 'boolean' ? settings.skills : def.skills
+  const skills = roomEnv
+    ? (roomEnv.skills && settings.skills !== false)
+    : (typeof settings.skills === 'boolean' ? settings.skills : def.skills)
+  if (roomEnv && tools) {
+    const set = tools.split(',').map(s => s.trim()).filter(Boolean)
+    if (skills && !set.includes('Skill')) set.push('Skill')
+    if (roomEnv.mcp?.length && !set.includes('ToolSearch')) set.push('ToolSearch')
+    tools = set.join(',')
+  }
   // Aşama 10b: 5 seviye (low…max). 'normal' (oto) ya da geçersiz değer → tile varsayılanı.
   const effort = isEffortLevel(settings.effort) ? settings.effort : def.effort
   const a = [
     '--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
     '--model', cliModel(settings.model),
     STABLE_PREFIX,
-    ...ctx.mcpArgs(tile),
+    ...(roomEnv ? [...roomEnv.mcpArgs, '--setting-sources', 'project,local'] : ctx.mcpArgs(tile)),
     ...(skills ? [] : NO_SKILLS),
     ...effortArgs(effort),
     ...((tile === 'roomsession' || tile === 'multiagent') ? fallbackArgs(persistentFallback(cliModel(settings.model))) : []),

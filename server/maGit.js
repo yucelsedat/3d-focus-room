@@ -20,7 +20,7 @@ const IDENTITY = ['-c', 'user.name=Focus Room', '-c', 'user.email=focus-room@loc
 
 // Commit'e girmeyecekler. Sonda "/" YOK: worktree'deki node_modules bir SYMLINK'tir ve
 // "node_modules/" deseni yalnız klasörle eşleşir — symlink commit'e sızardı.
-const EXCLUDES = ['node_modules', '.next', '.nuxt', '.svelte-kit', 'dist', 'build', 'out', 'coverage', '.cache', '.turbo', '.vite', '.recall', '*.log', '.DS_Store']
+const EXCLUDES = ['node_modules', '.focusroom', '.next', '.nuxt', '.svelte-kit', 'dist', 'build', 'out', 'coverage', '.cache', '.turbo', '.vite', '.recall', '*.log', '.DS_Store']
 
 // Review diff'inden çıkarılan gürültü (stat'ta görünür, patch'te değil).
 const PATCH_NOISE = [':(exclude)package-lock.json', ':(exclude)pnpm-lock.yaml', ':(exclude)yarn.lock', ':(exclude)*.min.js', ':(exclude)*.map']
