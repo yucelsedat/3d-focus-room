@@ -1,38 +1,39 @@
 # Graph Report - focus-room-main  (2026-11-29)
 
 ## Corpus Check
-- 172 files · ~261,906 words
+- 175 files · ~268,177 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 1530 nodes · 2755 edges · 43 communities detected
-- Extraction: 75% EXTRACTED · 25% INFERRED · 0% AMBIGUOUS · INFERRED: 692 edges (avg confidence: 0.8)
+- 1569 nodes · 2869 edges · 44 communities detected
+- Extraction: 74% EXTRACTED · 26% INFERRED · 0% AMBIGUOUS · INFERRED: 739 edges (avg confidence: 0.8)
 - Token cost: 0 input · 0 output
 
 ## Community Hubs (Navigation)
 - [[_COMMUNITY_Kota Defteri Hesapları|Kota Defteri Hesapları]]
-- [[_COMMUNITY_Kod htmlToMarkdown.js, richTextToMarkdown.js|Kod: htmlToMarkdown.js, richTextToMarkdown.js]]
-- [[_COMMUNITY_Session Maliyet Raporları (Aşama 1-10)|Session Maliyet Raporları (Aşama 1-10)]]
+- [[_COMMUNITY_Zengin Metin → Markdown Dönüşümü|Zengin Metin → Markdown Dönüşümü]]
+- [[_COMMUNITY_Bench ve VS Code Parite Betikleri|Bench ve VS Code Parite Betikleri]]
 - [[_COMMUNITY_Sunucu Çekirdeği ve Kota Defteri|Sunucu Çekirdeği ve Kota Defteri]]
-- [[_COMMUNITY_Defter Düzeni ve ISO Haftalar|Defter Düzeni ve ISO Haftalar]]
 - [[_COMMUNITY_Zaman Çizelgesi ve Takvim Modeli|Zaman Çizelgesi ve Takvim Modeli]]
+- [[_COMMUNITY_Defter Düzeni ve ISO Haftalar|Defter Düzeni ve ISO Haftalar]]
 - [[_COMMUNITY_Medya Tile'ları ve Kütüphane Formu|Medya Tile'ları ve Kütüphane Formu]]
 - [[_COMMUNITY_Defter Blokları, İşaretler, Pano|Defter Blokları, İşaretler, Pano]]
-- [[_COMMUNITY_Kütüphane İstemci API'si|Kütüphane İstemci API'si]]
-- [[_COMMUNITY_Zengin Metin → Markdown Dönüşümü|Zengin Metin → Markdown Dönüşümü]]
 - [[_COMMUNITY_Canvas Kartları ve Markdown Çizimi|Canvas Kartları ve Markdown Çizimi]]
-- [[_COMMUNITY_Ekler ve Pano Yapıştırma|Ekler ve Pano Yapıştırma]]
-- [[_COMMUNITY_Bench ve VS Code Parite Betikleri|Bench ve VS Code Parite Betikleri]]
+- [[_COMMUNITY_Kütüphane İstemci API'si|Kütüphane İstemci API'si]]
+- [[_COMMUNITY_Kod MarkdownView.jsx, DocText.jsx|Kod: MarkdownView.jsx, DocText.jsx]]
+- [[_COMMUNITY_Oda Ekibi 3D (agentfloor) ve MultiAgent|Oda Ekibi 3D (agentfloor) ve MultiAgent]]
+- [[_COMMUNITY_Kod MarkdownTile.jsx, state.js|Kod: MarkdownTile.jsx, state.js]]
 - [[_COMMUNITY_Kenar Durumları ve Güvenlik Kararları|Kenar Durumları ve Güvenlik Kararları]]
 - [[_COMMUNITY_Ek Dosyaları ve Görsel Seçimi|Ek Dosyaları ve Görsel Seçimi]]
 - [[_COMMUNITY_Tile Mesh Bileşenleri|Tile Mesh Bileşenleri]]
-- [[_COMMUNITY_Oyuncu Hareketi ve Kapılar|Oyuncu Hareketi ve Kapılar]]
+- [[_COMMUNITY_Kod bench.mjs, bench-scenarios.mjs|Kod: bench.mjs, bench-scenarios.mjs]]
 - [[_COMMUNITY_Tile Oluşturma Modalı ve Yapışkan Not|Tile Oluşturma Modalı ve Yapışkan Not]]
 - [[_COMMUNITY_Tema ve El Yazısı Arayüzü|Tema ve El Yazısı Arayüzü]]
 - [[_COMMUNITY_Kota Ölçümü Bulguları (Aşama 1)|Kota Ölçümü Bulguları (Aşama 1)]]
-- [[_COMMUNITY_Oda Ekibi 3D (agentfloor) ve MultiAgent|Oda Ekibi 3D (agentfloor) ve MultiAgent]]
-- [[_COMMUNITY_Dünya Seçimi Ekranı|Dünya Seçimi Ekranı]]
+- [[_COMMUNITY_Ekler ve Pano Yapıştırma|Ekler ve Pano Yapıştırma]]
+- [[_COMMUNITY_Kod effort.js, EffortPicker.jsx|Kod: effort.js, EffortPicker.jsx]]
 - [[_COMMUNITY_Markdown Düzenleme Kısayolları|Markdown Düzenleme Kısayolları]]
+- [[_COMMUNITY_Dünya Seçimi Ekranı|Dünya Seçimi Ekranı]]
 - [[_COMMUNITY_Oda Dokusu Çıkarma|Oda Dokusu Çıkarma]]
 - [[_COMMUNITY_Google Hesabı Bağlantısı|Google Hesabı Bağlantısı]]
 - [[_COMMUNITY_Uygulama Kökü|Uygulama Kökü]]
@@ -47,24 +48,24 @@
 - [[_COMMUNITY_Belge PARITE|Belge: PARITE.md]]
 - [[_COMMUNITY_KütüphaneDefter Planları|Kütüphane/Defter Planları]]
 - [[_COMMUNITY_Kütüphane Kararı A|Kütüphane Kararı A]]
-- [[_COMMUNITY_Kütüphane Kararı B|Kütüphane Kararı B]]
+- [[_COMMUNITY_Kod ALL-BOOKS-PLAN|Kod: ALL-BOOKS-PLAN.md]]
 - [[_COMMUNITY_Kütüphane Kararı C|Kütüphane Kararı C]]
-- [[_COMMUNITY_Defter Kararı A|Defter Kararı A]]
+- [[_COMMUNITY_Kod NEW-DEFTER-PLAN|Kod: NEW-DEFTER-PLAN.md]]
 - [[_COMMUNITY_Belge NEW-DEFTER-PLAN|Belge: NEW-DEFTER-PLAN.md]]
 - [[_COMMUNITY_Defter Kararı B|Defter Kararı B]]
 - [[_COMMUNITY_Defter Kararı C|Defter Kararı C]]
 
 ## God Nodes (most connected - your core abstractions)
-1. `join()` - 69 edges
+1. `join()` - 80 edges
 2. `test()` - 56 edges
-3. `test()` - 54 edges
-4. `replace()` - 53 edges
+3. `test()` - 55 edges
+4. `replace()` - 54 edges
 5. `call()` - 48 edges
 6. `PersistentSession` - 24 edges
 7. `clipboardToMarkdown()` - 19 edges
-8. `persistent()` - 15 edges
-9. `Character` - 15 edges
-10. `crewReducer()` - 15 edges
+8. `MultiAgentRunner` - 16 edges
+9. `persistent()` - 15 edges
+10. `Character` - 15 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `checkTodoApiPlus()` --semantically_similar_to--> `Deterministic oracle (oracle.js / oracle.json)`  [INFERRED] [semantically similar]
@@ -90,56 +91,56 @@
 ## Communities
 
 ### Community 0 - "Kota Defteri Hesapları"
-Cohesion: 0.03
-Nodes (78): LibraryPage(), migrate(), readJson(), accumulate(), estimateLegacyPoints(), isColdTurn(), loadWeights(), modelFamily() (+70 more)
+Cohesion: 0.02
+Nodes (101): emit(), pump(), LibraryPage(), addWorktree(), commitAll(), diffSince(), dropMediaWorktrees(), ensureRepo() (+93 more)
 
-### Community 1 - "Kod: htmlToMarkdown.js, richTextToMarkdown.js"
-Cohesion: 0.04
-Nodes (103): checkBashCommand(), finish(), isHeadingBlock(), splitAt(), isImageFile(), isInstaUrl(), linkCardData(), parseWebUrl() (+95 more)
-
-### Community 2 - "Session Maliyet Raporları (Aşama 1-10)"
+### Community 1 - "Zengin Metin → Markdown Dönüşümü"
 Cohesion: 0.03
-Nodes (114): Alternating runs (V, T, L, V, T, ...), Clean env (leaked CLAUDE* vars removed), Long sessions cost via context growth (~366K avg), Copying VS Code would make the tile pricier, VS Code efficiency is not token price (same CLI, price, 1h cache), Cost breakdown V - T = 0.0091 (cache write 53%, output 35%, cache read 11%), Deterministic quality check (bench.mjs --check-only), Dynamic system prompt sections (+106 more)
+Nodes (107): checkBashCommand(), blockRanges(), blocksFromMarkdown(), counted(), finish(), isHeadingBlock(), isSeparator(), joinBlocks() (+99 more)
+
+### Community 2 - "Bench ve VS Code Parite Betikleri"
+Cohesion: 0.02
+Nodes (122): Alternating runs (V, T, L, V, T, ...), Clean env (leaked CLAUDE* vars removed), Long sessions cost via context growth (~366K avg), Copying VS Code would make the tile pricier, VS Code efficiency is not token price (same CLI, price, 1h cache), Cost breakdown V - T = 0.0091 (cache write 53%, output 35%, cache read 11%), Deterministic quality check (bench.mjs --check-only), Dynamic system prompt sections (+114 more)
 
 ### Community 3 - "Sunucu Çekirdeği ve Kota Defteri"
 Cohesion: 0.03
-Nodes (43): badge(), Character, Courier, pathToSeat(), demoTimeline(), playDemo(), say(), tool() (+35 more)
+Nodes (49): badge(), Character, Courier, demoTimeline(), playDemo(), say(), tool(), buildDesks() (+41 more)
 
-### Community 4 - "Defter Düzeni ve ISO Haftalar"
-Cohesion: 0.04
-Nodes (66): CalendarPage(), CalendarScreen(), CategoryManager(), FavoriteCard(), headingOf(), pageKeyOf(), previewOf(), DayCell() (+58 more)
-
-### Community 5 - "Zaman Çizelgesi ve Takvim Modeli"
+### Community 4 - "Zaman Çizelgesi ve Takvim Modeli"
 Cohesion: 0.05
-Nodes (73): cardShell(), NoteCard(), NoteCardNarrow(), MonthGrid(), NoteChip(), chipBtn(), NoteEditor(), axisTicks() (+65 more)
+Nodes (74): cardShell(), NoteCard(), NoteCardNarrow(), MonthGrid(), NoteChip(), chipBtn(), NoteEditor(), axisTicks() (+66 more)
+
+### Community 5 - "Defter Düzeni ve ISO Haftalar"
+Cohesion: 0.04
+Nodes (60): CalendarPage(), CalendarScreen(), CategoryManager(), FavoriteCard(), headingOf(), pageKeyOf(), previewOf(), DayCell() (+52 more)
 
 ### Community 6 - "Medya Tile'ları ve Kütüphane Formu"
 Cohesion: 0.03
-Nodes (50): BookCover(), bayLeft(), Bookshelf(), contentHeight(), measure(), previewSlot(), rowTop(), ShelfBook() (+42 more)
+Nodes (49): BookCover(), bayLeft(), Bookshelf(), contentHeight(), measure(), previewSlot(), rowTop(), ShelfBook() (+41 more)
 
 ### Community 7 - "Defter Blokları, İşaretler, Pano"
 Cohesion: 0.04
-Nodes (50): deleteAttachmentFile(), duplicateAttachmentFile(), attachmentNames(), blocksText(), clearClipboard(), deleteBlockFiles(), deleteContentFiles(), putOnClipboard() (+42 more)
+Nodes (52): deleteAttachmentFile(), duplicateAttachmentFile(), attachmentNames(), blocksText(), clearClipboard(), deleteBlockFiles(), deleteContentFiles(), putOnClipboard() (+44 more)
 
-### Community 8 - "Kütüphane İstemci API'si"
-Cohesion: 0.07
-Nodes (58): call(), clearHabits(), createBoardNote(), createCategory(), createHabit(), createNote(), createNotebook(), deleteBoardNote() (+50 more)
-
-### Community 9 - "Zengin Metin → Markdown Dönüşümü"
+### Community 8 - "Canvas Kartları ve Markdown Çizimi"
 Cohesion: 0.05
-Nodes (45): blockRanges(), blocksFromMarkdown(), counted(), isSeparator(), joinBlocks(), lex(), noteBlockToTexts(), splitBlockText() (+37 more)
+Nodes (34): ArrowLayer(), CanvasMesh(), a4MaxH(), buildInstaItem(), buildPasteItems(), copyImageToClipboard(), disposePoolAudio(), fetchImageBlob() (+26 more)
 
-### Community 10 - "Canvas Kartları ve Markdown Çizimi"
-Cohesion: 0.05
-Nodes (32): ArrowLayer(), CanvasMesh(), a4MaxH(), buildInstaItem(), buildPasteItems(), copyImageToClipboard(), disposePoolAudio(), fetchImageBlob() (+24 more)
-
-### Community 11 - "Ekler ve Pano Yapıştırma"
-Cohesion: 0.05
-Nodes (20): useClipboardBlocks(), DocText(), subscribe(), useRawMarkdown(), drawColorOf(), drawWidthOf(), segmentDistance2(), strokeHit() (+12 more)
-
-### Community 12 - "Bench ve VS Code Parite Betikleri"
+### Community 9 - "Kütüphane İstemci API'si"
 Cohesion: 0.09
-Nodes (42): chat3 task (3 short chat turns), Short-reply rule deferred, verify: Haiku 4.5 -> 5.5 (~10x cheaper), Rationale: cache reads cheap, verify ~1% of loop quota, Decision: loop stays cumulative (fresh +22%), Fresh vs accumulate session A/B, Open: 6+ iteration loops unmeasured, Decision: deterministic oracle not shipped (+34 more)
+Nodes (49): call(), clearHabits(), createBoardNote(), createCategory(), createHabit(), createNote(), createNotebook(), deleteBoardNote() (+41 more)
+
+### Community 10 - "Kod: MarkdownView.jsx, DocText.jsx"
+Cohesion: 0.06
+Nodes (37): LiveDocText(), pointAt(), RawDocText(), richPaste(), signature(), UnitInput(), wrapperStyle(), writeSelection() (+29 more)
+
+### Community 11 - "Oda Ekibi 3D (agentfloor) ve MultiAgent"
+Cohesion: 0.08
+Nodes (32): AgentCrew(), doorPoints(), DoorPlane(), doorWorldPos(), base(), clip(), crewReducer(), describeTool() (+24 more)
+
+### Community 12 - "Kod: MarkdownTile.jsx, state.js"
+Cohesion: 0.06
+Nodes (26): clipboardHasImage(), useClipboardBlocks(), DocText(), read(), setRawMarkdown(), subscribe(), useRawMarkdown(), strokesBottom() (+18 more)
 
 ### Community 13 - "Kenar Durumları ve Güvenlik Kararları"
 Cohesion: 0.06
@@ -147,15 +148,15 @@ Nodes (37): all-books: Home = Seyir Defteri Library, Drawing Mode (pen/eraser/se
 
 ### Community 14 - "Ek Dosyaları ve Görsel Seçimi"
 Cohesion: 0.09
-Nodes (23): /api/library/attachments, attachmentUrl(), chooseFile(), clipboardHasImage(), cropAttachmentImage(), fileAttachment(), imageAttachment(), imageSize() (+15 more)
+Nodes (22): /api/library/attachments, attachmentUrl(), chooseFile(), cropAttachmentImage(), fileAttachment(), imageAttachment(), imageSize(), openAttachment() (+14 more)
 
 ### Community 15 - "Tile Mesh Bileşenleri"
 Cohesion: 0.06
 Nodes (7): parseDefterTile(), DefterTileMesh(), relTime(), SessionMesh(), SkillChatMesh(), TextureErrorBoundary, YoutubeMesh()
 
-### Community 16 - "Oyuncu Hareketi ve Kapılar"
-Cohesion: 0.09
-Nodes (18): AgentCrew(), doorPoints(), DoorPlane(), doorWorldPos(), seatOrder(), applyRingCollision(), canPassThrough(), canPassThroughRing() (+10 more)
+### Community 16 - "Kod: bench.mjs, bench-scenarios.mjs"
+Cohesion: 0.2
+Nodes (23): chat3 task (3 short chat turns), api(), checkChat3(), checkTeamTodo(), checkTodoApi(), checkTodoApiPlus(), cleanBenchProjectDir(), driveSSE() (+15 more)
 
 ### Community 17 - "Tile Oluşturma Modalı ve Yapışkan Not"
 Cohesion: 0.09
@@ -169,55 +170,59 @@ Nodes (16): BottomBar(), Column(), initialValue(), pad(), TimeMenu(), DocumentBa
 Cohesion: 0.11
 Nodes (23): BASELINE — Faz 1 Ground Truth (optimizasyon öncesi), processedTotal Metriği (input+cacheWrite+cacheRead+output), --bare Erteleme Gerekçesi: OAuth kurulumu keychain okuyamaz, FAZ 2 — Cache-Prefix Sabitleme, Cache TTL Env (FORCE_PROMPT_CACHING_5M / ENABLE_PROMPT_CACHING_1H), --exclude-dynamic-system-prompt-sections (6 spawn noktası), Rol Bazlı Tool Kısma (roomchat/review tool setleri), Idle ↔ TTL Hizalama (1H → 30 dk idle, 5M → 15 dk) (+15 more)
 
-### Community 20 - "Oda Ekibi 3D (agentfloor) ve MultiAgent"
-Cohesion: 0.26
-Nodes (16): base(), clip(), crewReducer(), describeTool(), ensureLead(), ensureRole(), initialCrew(), leave() (+8 more)
+### Community 20 - "Ekler ve Pano Yapıştırma"
+Cohesion: 0.12
+Nodes (9): drawColorOf(), drawWidthOf(), segmentDistance2(), strokeHit(), strokesBounds(), DrawingActions(), DrawingBar(), DrawingSurface() (+1 more)
 
-### Community 21 - "Dünya Seçimi Ekranı"
-Cohesion: 0.22
-Nodes (3): ContextCard(), hashIndex(), WorldSelect()
+### Community 21 - "Kod: effort.js, EffortPicker.jsx"
+Cohesion: 0.23
+Nodes (12): canonicalModel(), isEffortLevel(), modelEffortInfo(), normalizeEffortSetting(), resolveAutoEffort(), runsAs(), autoDescription(), EffortPicker() (+4 more)
 
 ### Community 22 - "Markdown Düzenleme Kısayolları"
 Cohesion: 0.33
 Nodes (6): insideFence(), lineEnd(), lineStart(), markdownEnter(), toggleLines(), toggleTask()
 
-### Community 23 - "Oda Dokusu Çıkarma"
+### Community 23 - "Dünya Seçimi Ekranı"
+Cohesion: 0.22
+Nodes (3): ContextCard(), hashIndex(), WorldSelect()
+
+### Community 24 - "Oda Dokusu Çıkarma"
 Cohesion: 0.22
 Nodes (6): flatten(), normal_from(), Aydınlatmayı böl, tonu koru; ortalama parlaklık = target. Işık, görüntü cells=(s, Doygunluğu azalt, ortalama rengi hedefe taşı (dokudaki değişim korunur), Parlaklığı yükseklik sayıp Sobel ile OpenGL normal haritası (y yukarı), tint_to()
 
-### Community 24 - "Google Hesabı Bağlantısı"
+### Community 25 - "Google Hesabı Bağlantısı"
 Cohesion: 0.43
 Nodes (7): askGoogleEmail(), ensureGoogleEmail(), getGoogleEmail(), isEmail(), isGoogleHost(), setGoogleEmail(), withAuthUser()
 
-### Community 25 - "Uygulama Kökü"
+### Community 26 - "Uygulama Kökü"
 Cohesion: 0.29
 Nodes (1): SceneErrorBoundary
 
-### Community 26 - "Kota Satırı Arayüzü"
+### Community 27 - "Kota Satırı Arayüzü"
 Cohesion: 0.29
 Nodes (2): fmtQuota(), QuotaLine()
 
-### Community 27 - "Pano Izgarası"
+### Community 28 - "Pano Izgarası"
 Cohesion: 0.4
 Nodes (2): BoardGrid(), measure()
 
-### Community 29 - "Proje Görselleri"
+### Community 30 - "Proje Görselleri"
 Cohesion: 0.53
 Nodes (6): Focus Room Application, Hero Image - Isometric Room Layers, React JavaScript Library, React Logo SVG, Vite Logo SVG, Vite Build Tool
 
-### Community 30 - "GIF Kare İşçisi"
+### Community 31 - "GIF Kare İşçisi"
 Cohesion: 0.5
 Nodes (2): decodeRole(), downscale()
 
-### Community 45 - "Vurgu Yolları"
+### Community 46 - "Vurgu Yolları"
 Cohesion: 1.0
 Nodes (2): seeded(), strokePaths()
 
-### Community 48 - "Model Listesi ve Seçenekleri"
+### Community 49 - "Model Listesi ve Seçenekleri"
 Cohesion: 1.0
 Nodes (2): modelLabel(), normalizeModel()
 
-### Community 50 - "Blok Geometrisi"
+### Community 51 - "Blok Geometrisi"
 Cohesion: 1.0
 Nodes (2): blockAtPoint(), rowRects()
 
@@ -237,7 +242,7 @@ Nodes (1): Rationale: Shelf* table prefix avoids collision with Category/Noteboo
 Cohesion: 1.0
 Nodes (1): Rationale: snake_case API fields mirror mobile types
 
-### Community 78 - "Kütüphane Kararı B"
+### Community 78 - "Kod: ALL-BOOKS-PLAN.md"
 Cohesion: 1.0
 Nodes (1): Rationale: library server code in module, not server.js monolith
 
@@ -245,7 +250,7 @@ Nodes (1): Rationale: library server code in module, not server.js monolith
 Cohesion: 1.0
 Nodes (1): Date-based ref (YYYYMMDD) for agenda
 
-### Community 80 - "Defter Kararı A"
+### Community 80 - "Kod: NEW-DEFTER-PLAN.md"
 Cohesion: 1.0
 Nodes (1): Rationale: embed library screen, do not copy
 
@@ -286,11 +291,11 @@ Nodes (1): Decision: B with no held notebook shows warning only
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
 - **Thin community `Kütüphane Kararı A`** (1 nodes): `Rationale: snake_case API fields mirror mobile types`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Kütüphane Kararı B`** (1 nodes): `Rationale: library server code in module, not server.js monolith`
+- **Thin community `Kod: ALL-BOOKS-PLAN.md`** (1 nodes): `Rationale: library server code in module, not server.js monolith`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
 - **Thin community `Kütüphane Kararı C`** (1 nodes): `Date-based ref (YYYYMMDD) for agenda`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Defter Kararı A`** (1 nodes): `Rationale: embed library screen, do not copy`
+- **Thin community `Kod: NEW-DEFTER-PLAN.md`** (1 nodes): `Rationale: embed library screen, do not copy`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
 - **Thin community `Belge: NEW-DEFTER-PLAN.md`** (1 nodes): `Rationale: canvas item is reference only; server unchanged`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
@@ -302,17 +307,17 @@ Nodes (1): Decision: B with no held notebook shows warning only
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `join()` connect `Community 0` to `Community 1`, `Community 2`, `Community 3`, `Community 4`, `Community 5`, `Community 6`, `Community 7`, `Community 9`, `Community 10`, `Community 11`, `Community 12`, `Community 16`, `Community 18`, `Community 20`, `Community 22`?**
-  _High betweenness centrality (0.127) - this node is a cross-community bridge._
-- **Why does `replace()` connect `Community 1` to `Community 0`, `Community 4`, `Community 5`, `Community 7`, `Community 9`, `Community 10`, `Community 11`, `Community 12`, `Community 14`, `Community 15`, `Community 17`, `Community 20`, `Community 26`?**
-  _High betweenness centrality (0.093) - this node is a cross-community bridge._
-- **Why does `test()` connect `Community 1` to `Community 0`, `Community 2`, `Community 4`, `Community 5`, `Community 9`, `Community 10`, `Community 12`, `Community 14`, `Community 24`?**
-  _High betweenness centrality (0.057) - this node is a cross-community bridge._
-- **Are the 68 inferred relationships involving `join()` (e.g. with `unlinkUploads()` and `copyUpload()`) actually correct?**
-  _`join()` has 68 INFERRED edges - model-reasoned connections that need verification._
+- **Why does `join()` connect `Community 0` to `Community 1`, `Community 3`, `Community 4`, `Community 5`, `Community 6`, `Community 7`, `Community 8`, `Community 10`, `Community 11`, `Community 12`, `Community 16`, `Community 18`, `Community 21`, `Community 22`?**
+  _High betweenness centrality (0.142) - this node is a cross-community bridge._
+- **Why does `replace()` connect `Community 1` to `Community 0`, `Community 3`, `Community 4`, `Community 5`, `Community 7`, `Community 8`, `Community 10`, `Community 11`, `Community 14`, `Community 15`, `Community 16`, `Community 17`, `Community 20`, `Community 27`?**
+  _High betweenness centrality (0.076) - this node is a cross-community bridge._
+- **Why does `test()` connect `Community 1` to `Community 0`, `Community 2`, `Community 4`, `Community 8`, `Community 10`, `Community 14`, `Community 16`, `Community 21`, `Community 25`?**
+  _High betweenness centrality (0.070) - this node is a cross-community bridge._
+- **Are the 79 inferred relationships involving `join()` (e.g. with `unlinkUploads()` and `copyUpload()`) actually correct?**
+  _`join()` has 79 INFERRED edges - model-reasoned connections that need verification._
 - **Are the 54 inferred relationships involving `test()` (e.g. with `checkBashCommand()` and `stickyContent()`) actually correct?**
   _`test()` has 54 INFERRED edges - model-reasoned connections that need verification._
-- **Are the 53 inferred relationships involving `test()` (e.g. with `checkBashCommand()` and `stickyContent()`) actually correct?**
-  _`test()` has 53 INFERRED edges - model-reasoned connections that need verification._
-- **Are the 49 inferred relationships involving `replace()` (e.g. with `diskName()` and `stickyContent()`) actually correct?**
-  _`replace()` has 49 INFERRED edges - model-reasoned connections that need verification._
+- **Are the 54 inferred relationships involving `test()` (e.g. with `checkBashCommand()` and `stickyContent()`) actually correct?**
+  _`test()` has 54 INFERRED edges - model-reasoned connections that need verification._
+- **Are the 50 inferred relationships involving `replace()` (e.g. with `diskName()` and `stickyContent()`) actually correct?**
+  _`replace()` has 50 INFERRED edges - model-reasoned connections that need verification._
