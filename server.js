@@ -5317,7 +5317,9 @@ app.post('/api/roomenv/:mediaId/change', async (req, res) => {
   const rec = readRecall(media.roomId, key)
   let { store } = Rounds.ensureBase(Rounds.readRounds(dir), em.key)
   const current = settings.planKey === em.key ? (settings.round?.n ?? 0) : null
-  const currentRan = current != null && (store.rounds.some(r => r.n === current && r.status && r.status !== 'planned') || (rec && rec.iteration > 0))
+  const curEntry = current != null ? store.rounds.find(r => r.n === current) : null
+  if (curEntry?.status === 'planned') return res.status(400).json({ error: `Tur ${current} henüz koşmadı — Başla ile çalıştır ya da Vazgeç.` })
+  const currentRan = current != null && (!!(curEntry?.status) || (rec && rec.iteration > 0))
   if (!currentRan) return res.status(400).json({ error: 'Önce mevcut planı Başla ile çalıştır; değişiklik koşu bittikten sonra istenir.' })
 
   const env = RoomEnv.readEnv(dir)
@@ -5383,14 +5385,68 @@ app.post('/api/roomenv/:mediaId/change', async (req, res) => {
   })
   try {
     Rounds.writeRounds(dir, store)
-    resetMaRun(media)   // recall + rol oturumları + worktree'ler: yeni tur temiz başlar (dosyalar kalır)
-    await saveMaSettings(key, { ...settings, round: { n, request: v.request, scale, manifest }, status: 'planned' })
+    // Önceki koşunun recall'u Başla'ya kadar korunur (Vazgeç onu geri getirir); sıfırlama
+    // turun ilk loop/start'ında. prevRound: Vazgeç'te dönülecek tur.
+    await saveMaSettings(key, { ...settings, round: { n, request: v.request, scale, manifest }, prevRound: settings.round || null, status: 'planned' })
   } catch (err) {
     console.error('[rounds] tur kaydedilemedi:', err)
     return res.status(500).json({ error: err.message })
   }
   console.error(`[rounds] oda=${media.roomId} tur=${n} kapı=${gate.scale} scale=${scale} görev=${manifest.team.reduce((k, t) => k + t.tasks.length, 0)} roller=[${manifest.team.filter(t => t.tasks.length).map(t => `${t.role}/${t.model}`)}]${planInfo ? ` plan-q=${planInfo.quotaPoints} düşen=${planInfo.dropped.length}` : ''}`)
   res.json({ round: { n, request: v.request, scale, owner: ownerName, manifest, plan: planInfo && { ...planInfo, raw: undefined } }, rounds: store.rounds })
+})
+
+// Tur uçları için ortak ön kontrol: tile + ortam planı + tur kaydı + çalışmıyor.
+async function roundTarget(req, res) {
+  const media = await findRoomEnvMedia(req.params.mediaId)
+  if (!media) { res.status(404).json({ error: 'Agent Setups tile\'ı bulunamadı' }); return null }
+  const key = String(media.id)
+  if (loopPool.get(key)?.running) { res.status(409).json({ error: 'Ekip çalışıyor — bitmesini bekle ya da durdur.' }); return null }
+  const em = envManifest(media.roomId)
+  const dir = roomProjectDir(media.roomId)
+  const store = Rounds.readRounds(dir)
+  if (!em || store.baseKey !== em.key) { res.status(400).json({ error: 'Bu plan için tur kaydı yok.' }); return null }
+  const n = parseInt(req.params.n, 10)
+  const last = Rounds.lastRound(store)
+  if (!last || last.n !== n || n < 1) { res.status(400).json({ error: 'Yalnız son değişiklik turu için yapılabilir.' }); return null }
+  return { media, key, dir, store, entry: last, n, settings: maSettings(media) }
+}
+
+// Vazgeç: henüz koşmamış (planned) son turu sil, önceki tura dön. Recall'a dokunulmaz
+// (tur açılırken sıfırlanmadı) → arayüz önceki koşunun sonucuna döner.
+app.post('/api/roomenv/:mediaId/rounds/:n/cancel', async (req, res) => {
+  const t = await roundTarget(req, res)
+  if (!t) return
+  if (t.entry.status !== 'planned') return res.status(400).json({ error: `Tur ${t.n} başladı — vazgeçilemez (Geri al'ı kullan).` })
+  try {
+    Rounds.writeRounds(t.dir, { ...t.store, rounds: t.store.rounds.filter(r => r.n !== t.n) })
+    const { prevRound = null, ...rest } = t.settings
+    await saveMaSettings(t.key, { ...rest, round: prevRound })
+  } catch (err) { return res.status(500).json({ error: err.message }) }
+  console.error(`[rounds] oda=${t.media.roomId} tur=${t.n} vazgeçildi`)
+  res.json({ ok: true })
+})
+
+// Geri al: biten son turun dosya değişikliklerini geri getir (yeni commit; geçmiş kalır).
+// Önkoşul: çalışma ağacı temiz ve HEAD turun bitiş commit'i — arada elle ya da başka
+// tile'la yapılmış değişiklik varsa ezilmesin diye reddedilir.
+app.post('/api/roomenv/:mediaId/rounds/:n/undo', async (req, res) => {
+  const t = await roundTarget(req, res)
+  if (!t) return
+  const e = t.entry
+  if (!['met', 'maxed', 'stopped', 'error'].includes(e.status)) return res.status(400).json({ error: e.status === 'undone' ? `Tur ${t.n} zaten geri alındı.` : `Tur ${t.n} bitmedi.` })
+  if (!e.startCommit || !e.endCommit) return res.status(400).json({ error: 'Turun commit kaydı yok (git izlenmiyor) — geri alınamaz.' })
+  if (!maGit.ensureRepo(t.dir).managed) return res.status(400).json({ error: 'Proje klasörü Focus Room\'un yönettiği bir git deposu değil.' })
+  if (!maGit.isClean(t.dir)) return res.status(409).json({ error: 'Turdan sonra kaydedilmemiş değişiklik var — geri alma onları ezerdi.' })
+  if (maGit.head(t.dir) !== e.endCommit) return res.status(409).json({ error: 'Turdan sonra yeni commit var (elle ya da başka bir işle) — geri alma onları ezerdi.' })
+  const r = maGit.restoreTree(t.dir, e.startCommit, `focus-room: tur ${t.n} geri alındı`)
+  if (!r.ok) return res.status(500).json({ error: `Geri alınamadı: ${r.error}` })
+  try {
+    Rounds.writeRounds(t.dir, Rounds.upsertRound(t.store, t.n, { status: 'undone', undoneFrom: e.status, undoneAt: new Date().toISOString(), undoCommit: r.commit }))
+  } catch (err) { return res.status(500).json({ error: err.message }) }
+  evictRoomSessions(t.media.roomId)   // dosyalar değişti: boştaki oda oturumları eski hâli hatırlamasın
+  console.error(`[rounds] oda=${t.media.roomId} tur=${t.n} geri alındı → ${r.commit?.slice(0, 8)}`)
+  res.json({ ok: true, commit: r.commit })
 })
 
 // Architect fazı (SSE, tek atış): fikri analiz eder, manifest üretir, tile'a kaydeder.
@@ -5498,6 +5554,12 @@ app.post('/api/multiagent/:mediaId/loop/start', async (req, res) => {
 
   const dir = roomProjectDir(media.roomId)
   try { fs.mkdirSync(dir, { recursive: true }) } catch {}
+  // Değişiklik turunun İLK başlatılışı: önceki koşunun recall/oturum/worktree'leri temizlenir
+  // (özeti tur kaydında). Durdurulup devam ettirilen turda (status ≠ planned) dokunulmaz.
+  if (roundNo > 0 && !runner?.running && Rounds.readRounds(dir).rounds.find(r => r.n === roundNo)?.status === 'planned') {
+    resetMaRun(media)
+    if (runner) runner.onFinish = null
+  }
 
   // İş 2 tabanı kayıtlı eski manifest'lere de uygulansın: görev + review + kurtarma payı
   // yoksa koşu bitiremeden 'maxed' olur (parseManifest yalnız yeni manifest'leri düzeltir).
@@ -5563,7 +5625,10 @@ app.get('/api/multiagent/:mediaId/loop/status', async (req, res) => {
     }
     const store = Rounds.readRounds(roomProjectDir(media.roomId))
     rounds = em && store.baseKey === em.key ? store.rounds : []
-    round = fresh && settings.round ? { n: settings.round.n, request: settings.round.request, scale: settings.round.scale } : null
+    const entry = fresh && settings.round ? rounds.find(r => r.n === settings.round.n) : null
+    round = fresh && settings.round ? { n: settings.round.n, request: settings.round.request, scale: settings.round.scale, status: entry?.status || null, why: entry?.plan?.why || null, owner: entry?.owner || null } : null
+    // Planlanmış ama başlamamış turda recall önceki koşunundur — gösterilmez (Vazgeç onu geri getirir).
+    if (round?.status === 'planned' && !(runner && runner.running)) recall = null
   }
   res.json({
     rounds,

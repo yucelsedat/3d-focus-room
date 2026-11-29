@@ -43,6 +43,10 @@ export function useMultiAgent(id) {
   const [liveText, setLiveText] = useState('')       // son assistant metninin kuyruğu
   const [error, setError] = useState(null)
   const [replan, setReplan] = useState(false)        // planned/done'dan draft'a dönüş
+  // Agent Setups değişiklik turları (DEGISIKLIK-TURU-PLAN.md): eski tile'da hep boş.
+  const [rounds, setRounds] = useState([])            // rounds.json: [{ n, request, status, usage, … }]
+  const [round, setRound] = useState(null)            // etkin tur { n, request, scale, status, why, owner }
+  const [changing, setChanging] = useState(null)      // null | 'request' | 'cancel' | 'undo'
   const runningRef = useRef(false)                   // çift startLoop koruması (mount + tık)
   const [crew, dispatchCrew] = useReducer(crewReducer, undefined, initialCrew)
   const [showCrew, setShowCrew] = useState(() => {
@@ -92,7 +96,10 @@ export function useMultiAgent(id) {
       setManifest(d.manifest || null)
       setMissingProfiles(d.missingProfiles || [])
       setRunning(!!d.running)
+      setRounds(d.rounds || [])
+      setRound(d.round || null)
       syncCrew(d)
+      return d
     })
     .catch(() => {})
 
@@ -200,6 +207,39 @@ export function useMultiAgent(id) {
     }
   }
 
+  // ── Değişiklik turları ──────────────────────────────────────────────────────
+  // POST hata gövdesini Error'a çevir (422 needsReassess mesajı dahil).
+  const postJson = async (url, body) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+    const d = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`)
+    return d
+  }
+  // İstek → tur planı. Küçük (direct) tur tek tıkla doğrudan koşar; ekip turu planı
+  // gösterilir, Başla onaydır. Döner: true (tur açıldı) | false.
+  const requestChange = async (text) => {
+    if (changing || running || !String(text || '').trim()) return false
+    setChanging('request')
+    setError(null)
+    try {
+      const d = await postJson(`/api/roomenv/${id}/change`, { request: text })
+      await refreshStatus()
+      if (d.round?.scale === 'direct') startLoop()
+      return true
+    } catch (e) { setError(e.message); return false }
+    finally { setChanging(null) }
+  }
+  const roundAction = async (n, action) => {
+    if (changing || running) return
+    setChanging(action)
+    setError(null)
+    try { await postJson(`/api/roomenv/${id}/rounds/${n}/${action}`); await refreshStatus() }
+    catch (e) { setError(e.message) }
+    finally { setChanging(null) }
+  }
+  const cancelRound = (n) => roundAction(n, 'cancel')
+  const undoRound = (n) => roundAction(n, 'undo')
+
   const stopLoop = async () => {
     try { await fetch(`/api/multiagent/${id}/loop/stop`, { method: 'POST' }) } catch {}
   }
@@ -215,6 +255,8 @@ export function useMultiAgent(id) {
         setManifest(d.manifest || null)
         setMissingProfiles(d.missingProfiles || [])
         setRecall(d.recall || null)
+        setRounds(d.rounds || [])
+        setRound(d.round || null)
         syncCrew(d)
         if (d.running) startLoop()   // reconnect → kaldığı yerden devam
       })
@@ -231,5 +273,6 @@ export function useMultiAgent(id) {
   return {
     id, idea, setIdea, manifest, missingProfiles, recall, running, phase, activeTasks, liveText, error,
     setReplan, uiState, refresh: refreshStatus, crew, showCrew, setCrewVisible, demo, toggleDemo, buildTeam, startLoop, stopLoop,
+    rounds, round, changing, requestChange, cancelRound, undoRound,
   }
 }

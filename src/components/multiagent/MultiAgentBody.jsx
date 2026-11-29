@@ -1,4 +1,5 @@
 import React from 'react'
+import { ChangeBox, RoundHeader, RoundHistory } from './RoundsPanel'
 
 // Temalar ve keyframe'ler: ./maTheme.js
 
@@ -65,9 +66,16 @@ export function MultiAgentBody({ ma, th, locked = null, envMode = false, preview
   const stopKeys = (e) => e.stopPropagation()
   const { recall, phase, activeTasks, liveText, missingProfiles } = ma
   const manifest = (envMode && preview && !ma.running) ? preview : ma.manifest
+  // Değişiklik turları yalnız envMode'da ve kaydedilmemiş ortam önizlemesi yokken.
+  const rounds = envMode && !preview
+  const round = rounds ? ma.round : null
+  const roundPending = round?.status === 'planned'
+  const undone = round?.status === 'undone'
   const uiState = envMode && !ma.running
-    ? (recall?.status === 'met' && !preview ? 'done' : manifest ? 'planned' : 'empty')
+    ? (roundPending ? 'planned' : (recall?.status === 'met' || undone) && !preview ? 'done' : manifest ? 'planned' : 'empty')
     : ma.uiState
+  // Durmuş/tavanı dolmuş/hatalı koşudan sonra da değişiklik istenebilir (devam yerine).
+  const stalled = rounds && !roundPending && recall && ['stopped', 'maxed', 'error'].includes(recall.status)
   const tasks = recall?.tasks || []
   const doneCount = tasks.filter(t => t.status === 'done').length
   const iter = recall?.iteration || 0
@@ -143,6 +151,7 @@ export function MultiAgentBody({ ma, th, locked = null, envMode = false, preview
       {/* PLANNED — manifest kartları */}
       {uiState === 'planned' && manifest && (
         <>
+          {roundPending && <RoundHeader ma={ma} th={th} />}
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
             {(manifest.stack || []).map((s, i) => (
               <span key={i} style={{ background: c.chip, color: c.accent, borderRadius: '999px', padding: '3px 10px', fontSize: fs(15) }}>{s}</span>
@@ -183,15 +192,22 @@ export function MultiAgentBody({ ma, th, locked = null, envMode = false, preview
               disabled={missingProfiles.length > 0 || !!locked}
               onClick={ma.startLoop}
             >
-              {envMode ? 'Başla →' : 'Başlat →'} ({manifest.maxIterations} iterasyon)
+              {roundPending ? (round.scale === 'team' ? 'Onayla ve Başla →' : 'Uygula →') : envMode ? 'Başla →' : 'Başlat →'} ({manifest.maxIterations} iterasyon)
             </button>
           </div>
+          {stalled && <RoundHistory ma={ma} th={th} />}
+          {stalled && <ChangeBox ma={ma} th={th} />}
         </>
       )}
 
       {/* RUNNING — ilerleme */}
       {uiState === 'running' && (
         <>
+          {round && round.n > 0 && (
+            <div style={{ color: c.soft, fontSize: fs(15), fontWeight: th.wBody, lineHeight: 1.4 }}>
+              <span style={{ ...label, marginRight: 6 }}>TUR {round.n}</span>{round.request}
+            </div>
+          )}
           <div style={{ position: 'relative', height: '6px', background: c.chip, borderRadius: '3px', overflow: 'hidden', flexShrink: 0 }}>
             <div style={{ width: `${Math.min(100, Math.round(iter / maxIter * 100))}%`, height: '100%', background: `linear-gradient(90deg,${c.primary},${c.accent})`, borderRadius: '3px', transition: 'width 0.4s' }} />
           </div>
@@ -237,19 +253,28 @@ export function MultiAgentBody({ ma, th, locked = null, envMode = false, preview
       {/* DONE — tamamlandı */}
       {uiState === 'done' && (
         <>
-          <div style={{ color: c.ok, fontSize: fs(20), fontWeight: th.wBold }}>
-            ✓ Proje tamamlandı (iter {recall.iteration}/{recall.maxIterations})
-          </div>
-          {recall.lastCheck?.reason && (
+          {undone ? (
+            <div style={{ color: c.mute, fontSize: fs(20), fontWeight: th.wBold }}>
+              ↩ Tur {round.n} geri alındı — dosyalar tur öncesine döndü
+            </div>
+          ) : (
+            <div style={{ color: c.ok, fontSize: fs(20), fontWeight: th.wBold }}>
+              ✓ {round && round.n > 0 ? `Tur ${round.n} tamamlandı` : 'Proje tamamlandı'} (iter {recall?.iteration}/{recall?.maxIterations})
+            </div>
+          )}
+          {round && round.n > 0 && (
+            <div style={{ color: c.ink, fontSize: fs(16), fontWeight: th.wBody, lineHeight: 1.4, textDecoration: undone ? 'line-through' : 'none' }}>{round.request}</div>
+          )}
+          {!undone && recall?.lastCheck?.reason && (
             <div style={{ color: c.soft, fontSize: fs(15), fontWeight: th.wBody, lineHeight: 1.5 }}>{recall.lastCheck.reason}</div>
           )}
-          {recall.review && (
+          {!undone && recall?.review && (
             <div style={{ ...panel, ...(th.k > 1 ? { overflowY: 'auto', minHeight: 0 } : {}) }}>
               <div style={{ ...label, marginBottom: '4px' }}>CODE REVIEW ÖZETİ</div>
               <div style={{ color: c.review, fontSize: fs(15), fontWeight: th.wBody, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{recall.review}</div>
             </div>
           )}
-          {tasks.length > 0 && (
+          {!undone && tasks.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
               {tasks.map((t, i) => (
                 <div key={i} style={{ fontSize: fs(14), color: c.ok }}>
@@ -258,9 +283,12 @@ export function MultiAgentBody({ ma, th, locked = null, envMode = false, preview
               ))}
             </div>
           )}
-          {recall?.usage && <div style={{ color: c.faint, fontSize: fs(13), fontFamily: th.mono }}>toplam tüketim: {fmtUsage(recall.usage)}</div>}
+          {!undone && recall?.usage && <div style={{ color: c.faint, fontSize: fs(13), fontFamily: th.mono }}>toplam tüketim: {fmtUsage(recall.usage)}</div>}
+          {rounds && <RoundHistory ma={ma} th={th} />}
           {envMode
-            ? <div style={{ color: c.faint, fontSize: fs(14), marginTop: 'auto' }}>Yeni iş için Fikir sütununda yeni öneri al ve kaydet — Başla yeni planla sıfırdan başlar.</div>
+            ? (rounds
+              ? <ChangeBox ma={ma} th={th} />
+              : <div style={{ color: c.faint, fontSize: fs(14), marginTop: 'auto' }}>Kaydedilmemiş ortam değişikliği var — kaydedince yeni plan sıfırdan başlar.</div>)
             : <button style={{ ...btn(c.primary, c.primaryInk), marginTop: 'auto' }} onClick={() => ma.setReplan(true)}>Yeni Proje</button>}
         </>
       )}

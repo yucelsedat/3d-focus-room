@@ -9,7 +9,7 @@ Tarih: 2026-11-29 · Branch: `agent-setups-degisiklik-turu`
 | 0 Ölçüm tabanı | ✅ | `bench/ASAMA11.md`: RoomProject (Opus) küçük değişiklik %0.004–0.008, orta %0.011; 15/15 kalite; sıcak oturum (seq3) −%20 |
 | 1 Sunucu: tur modeli | ✅ | `server/maRounds.js` + `POST /api/roomenv/:id/change` (yalnız direct; team → 422). `verify:rounds` 12 kontrol, `verify-rounds-e2e.mjs` 17 kontrol (1 gerçek tur: bugfix, Sonnet worker + Haiku verify, q=0.0023–0.0026, met, kalite ✓) |
 | 2 Artımlı planlayıcı | ✅ | `round-plan` (Sonnet, araçsız, tek atış). Kapı "team" → planlayıcı; tek görev çıkarsa direct. `verify:rounds` 22, e2e 21 kontrol. Gerçek ekip turu (`change-settings`): plan 2 rol (mantik → arayuz, bağımlılık doğru), kurtarma yok, inceleme var, met, kalite ✓; planlayıcı q=0.0013 + tur q=0.0109 (worker 0.0028+0.0054, inceleme 0.0026, verify 0.0001) |
-| 3 Arayüz | ⏳ | mevcut MultiAgent sütunu tur planını "planned" olarak gösterip Başla ile koşabiliyor; istek kutusu yok |
+| 3 Arayüz | ✅ | MultiAgent sütununda "Değişiklik iste" kutusu (direct tek tıkla koşar, ekip planı onayla başlar), bekleyen tur başlığı + Vazgeç, tur geçmişi + iki adımlı Geri al. Sunucu: `/rounds/:n/cancel`, `/rounds/:n/undo` (`maGit.restoreTree`: yeni commit, merge'li turda da çalışır; kirli ağaç / sonradan commit → 409). Önceki koşunun recall'u Başla'ya kadar korunur. `verify:rounds` 25, e2e 28 kontrol (--run: gerçek tur + Geri al); arayüz sahte durumlarla headless Chrome'da görsel doğrulandı |
 | 4 Karşılaştırma | ⏳ | RoomProject + `--model sonnet` kolu eklenecek (model farkı) |
 
 Aşama 2 gözlemleri:

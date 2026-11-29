@@ -7,6 +7,8 @@ import path from 'node:path'
 import * as R from '../server/maRounds.js'
 import * as RoomEnv from '../server/roomEnv.js'
 import * as Spawn from '../server/sessions/spawnProfiles.js'
+import * as maGit from '../server/maGit.js'
+import { execFileSync } from 'node:child_process'
 import { CHANGE_REQUESTS } from './bench-scenarios.mjs'
 
 let passed = 0
@@ -216,6 +218,54 @@ test('spawn profili round-plan: araçsız, sonnet, izole, tek atış', () => {
   assert.match(args[args.indexOf('--model') + 1], /sonnet/)
   assert.equal(args[args.indexOf('--max-turns') + 1], '2')
   assert.equal(args.at(-1), 'p')
+})
+
+// ── Aşama 3: Geri al (maGit.restoreTree) — gerçek git, merge commit'li tur ────
+test('restoreTree: merge commit\'li turu geri alır (yeni commit, eklenen dosya silinir, ignore\'daki kalır)', () => {
+  const d = path.join(tmp, 'git1')
+  fs.mkdirSync(d)
+  fs.writeFileSync(path.join(d, 'a.js'), 'v1\n')
+  assert.ok(maGit.ensureRepo(d).managed)
+  const g = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: d, encoding: 'utf8' }).trim()
+  const start = maGit.snapshot(d, 'tur başı')
+  // ekip turu gibi: dalda iş + --no-ff merge
+  g('checkout', '-q', '-b', 'w')
+  fs.writeFileSync(path.join(d, 'b.js'), 'yeni\n')
+  g('add', '-A'); g('commit', '-q', '-m', 'w')
+  g('checkout', '-q', '-'); g('merge', '-q', '--no-ff', '-m', 'merge w', 'w')
+  fs.writeFileSync(path.join(d, 'a.js'), 'v2\n')
+  const end = maGit.snapshot(d, 'tur sonu')
+  fs.mkdirSync(path.join(d, '.focusroom'), { recursive: true })
+  fs.writeFileSync(path.join(d, '.focusroom', 'rounds.json'), '{}')
+  assert.ok(maGit.isClean(d), 'ignore\'daki .focusroom ağacı kirletmemeli')
+  assert.equal(maGit.head(d), end)
+  const r = maGit.restoreTree(d, start, 'geri alındı')
+  assert.ok(r.ok, r.error)
+  assert.notEqual(r.commit, end)
+  assert.equal(fs.readFileSync(path.join(d, 'a.js'), 'utf8'), 'v1\n')
+  assert.ok(!fs.existsSync(path.join(d, 'b.js')))
+  assert.ok(fs.existsSync(path.join(d, '.focusroom', 'rounds.json')))
+  assert.match(g('log', '--format=%s', '-1'), /geri alındı/)
+  // geri almanın geri alınması: bitiş hâline dönülebilir
+  assert.ok(maGit.restoreTree(d, end, 'yeniden').ok)
+  assert.ok(fs.existsSync(path.join(d, 'b.js')))
+})
+
+test('restoreTree: değişiklik yoksa commit açmaz; isClean kirli ağacı yakalar', () => {
+  const d = path.join(tmp, 'git2')
+  fs.mkdirSync(d)
+  fs.writeFileSync(path.join(d, 'a.js'), '1')
+  maGit.ensureRepo(d)
+  const h = maGit.snapshot(d, 'x')
+  const r = maGit.restoreTree(d, h, 'y')
+  assert.ok(r.ok && r.unchanged && r.commit === h)
+  fs.writeFileSync(path.join(d, 'a.js'), '2')
+  assert.equal(maGit.isClean(d), false)
+})
+
+test('roundContext: geri alınan tur ajana açıkça söylenir', () => {
+  let st = R.upsertRound(R.ensureBase(R.readRounds(path.join(tmp, 'yok3')), 'k').store, 1, { request: 'buton ekle', status: 'undone' })
+  assert.match(R.roundContext(st), /Tur 1 \(GERİ ALINDI[^)]*\): buton ekle/)
 })
 
 fs.rmSync(tmp, { recursive: true, force: true })

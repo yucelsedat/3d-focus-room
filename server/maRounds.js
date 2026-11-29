@@ -149,7 +149,7 @@ export function roundGoal(request, checks) {
 export function roundContext(store, k = 3) {
   const rs = store.rounds.filter(r => r.n > 0 && r.request).slice(-k)
   if (!rs.length) return ''
-  const LABEL = { met: 'tamamlandı', maxed: 'hedef karşılanmadı', error: 'hata', stopped: 'durduruldu', running: 'çalışıyor', planned: 'planlandı' }
+  const LABEL = { met: 'tamamlandı', maxed: 'hedef karşılanmadı', error: 'hata', stopped: 'durduruldu', running: 'çalışıyor', planned: 'planlandı', undone: 'GERİ ALINDI — değişiklikleri artık projede yok' }
   const st = (r) => LABEL[r.status] || 'planlandı'
   return rs.map(r => `- Tur ${r.n} (${st(r)}): ${String(r.request).replace(/\s+/g, ' ').slice(0, 200)}`).join('\n')
 }
