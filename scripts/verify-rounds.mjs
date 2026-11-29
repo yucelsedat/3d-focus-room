@@ -5,14 +5,17 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import * as R from '../server/maRounds.js'
+import * as RoomEnv from '../server/roomEnv.js'
+import * as Spawn from '../server/sessions/spawnProfiles.js'
 import { CHANGE_REQUESTS } from './bench-scenarios.mjs'
 
 let passed = 0
 const test = (name, fn) => { fn(); passed++; console.log(`  ✓ ${name}`) }
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rounds-verify-'))
 
-test('boyut kapısı: bench değişiklik istekleri direct', () => {
-  for (const [k, req] of Object.entries(CHANGE_REQUESTS)) {
+test('boyut kapısı: bench küçük/orta istekleri direct, settings team', () => {
+  assert.equal(R.classifyChangeScale(CHANGE_REQUESTS.settings).scale, 'team')
+  for (const [k, req] of Object.entries(CHANGE_REQUESTS).filter(([k]) => k !== 'settings')) {
     assert.equal(R.classifyChangeScale(req).scale, 'direct', `${k}: ${R.classifyChangeScale(req).reason}`)
   }
 })
@@ -118,6 +121,101 @@ test('validateRequest', () => {
   assert.equal(R.validateRequest('  ').ok, false)
   assert.equal(R.validateRequest('x'.repeat(5000)).ok, false)
   assert.equal(R.validateRequest(' rengi değiştir ').request, 'rengi değiştir')
+})
+
+// ── Aşama 2: artımlı planlayıcı ──────────────────────────────────────────────
+const AG = ['frontend', 'backend']
+const parse = (obj, n = 3) => R.parseChangePlan(typeof obj === 'string' ? obj : JSON.stringify(obj), { n, agentNames: AG, normalizePlan: RoomEnv.normalizePlan })
+
+test('buildChangePlanPrompt: istek, ekip açıklaması, dosyalar, geçmiş, kontroller, id biçimi', () => {
+  const p = R.buildChangePlanPrompt({
+    n: 3, request: 'Ayarlar paneli ekle', plan: { goal: 'G', tasks: [{ agent: 'frontend', text: 'arayüz', owns: ['index.html'] }] },
+    agents: [{ name: 'frontend', content: '---\nname: frontend\ndescription: "Arayüz uzmanı"\n---\nbody' }],
+    claudeMd: '# Proje', snapshot: { files: ['index.html (1 KB)'], total: 1, truncated: false, packageJson: '{"name":"x"}' },
+    lastDiffStat: ' app.js | 2 +-', history: '- Tur 2 (tamamlandı): renk', checks: ['npm run test'],
+  })
+  for (const s of ['Tur 3', 'Ayarlar paneli ekle', 'frontend: Arayüz uzmanı', '[frontend] arayüz (dosyalar: index.html)', 'index.html (1 KB)', 'app.js | 2', 'Tur 2 (tamamlandı)', 'npm run test', 'R3-01', '"name":"x"']) {
+    assert.ok(p.includes(s), `prompt'ta yok: ${s}`)
+  }
+})
+
+test('parseChangePlan: geçerli plan → id R<n>-NN, bağımlılık eşlenir, team', () => {
+  const r = parse({ goal: 'g', tasks: [
+    { id: 'A', agent: 'backend', text: 'API ucu', owns: ['server.js'] },
+    { id: 'B', agent: 'frontend', text: 'form', owns: ['app.js'], dependsOn: ['A'] },
+  ], why: 'iki katman' })
+  assert.equal(r.scale, 'team')
+  assert.deepEqual(r.plan.tasks.map(t => [t.id, t.dependsOn]), [['R3-01', []], ['R3-02', ['R3-01']]])
+  assert.equal(r.why, 'iki katman')
+})
+
+test('parseChangePlan: tek görev → direct; code fence içindeki JSON okunur', () => {
+  const r = parse('Plan:\n```json\n{"goal":"g","tasks":[{"id":"x","agent":"frontend","text":"t","owns":["a.js"]}]}\n```')
+  assert.equal(r.scale, 'direct')
+  assert.equal(r.plan.tasks[0].id, 'R3-01')
+})
+
+test('parseChangePlan: bilinmeyen ajan ve baştan yazma görevi düşer, 4 görev tavanı', () => {
+  const r = parse({ goal: 'g', tasks: [
+    { agent: 'devops', text: 'docker' },
+    { agent: 'frontend', text: 'Projeyi baştan yaz' },
+    ...[1, 2, 3, 4, 5].map(i => ({ agent: 'frontend', text: `iş ${i}`, owns: [`f${i}.js`] })),
+  ] })
+  assert.equal(r.plan.tasks.length, 4)
+  assert.ok(r.plan.tasks.every(t => !/baştan/.test(t.text)))
+  assert.ok(r.dropped.some(d => /baştan yazma/.test(d)) && r.dropped.some(d => /devops/.test(d)) && r.dropped.some(d => /fazla/.test(d)), r.dropped.join(' | '))
+})
+
+test('parseChangePlan: baştan yazma filtresi yalnız proje düzeyi (meşru görev düşmez)', () => {
+  const keep = ["index.html'e alanları ekle; mod değişince sayacı sıfırdan kur ve ekranı yeniden yazdır", 'Mola bitince süreyi sıfırdan başlat', 'Testleri yeniden yaz: nextMode için']
+  const drop = ['Projeyi baştan yaz', 'Uygulamayı sıfırdan oluştur', 'Tüm kod tabanını baştan yaz', 'Sıfırdan yeni bir proje kur', 'Rewrite the whole app']
+  const r = parse({ goal: 'g', tasks: [...keep, ...drop].map((text, i) => ({ agent: 'frontend', text, owns: [`f${i}.js`] })) })
+  assert.deepEqual(r.plan.tasks.map(t => t.text).slice(0, 3), keep)
+  assert.equal(r.dropped.filter(d => /baştan yazma/.test(d)).length, drop.length, r.dropped.join(' | '))
+})
+
+test('withIdleMembers: görevsiz oda ajanları kurtarma için eklenir, tekrar yok', () => {
+  const t = R.withIdleMembers([{ role: 'mantik', agentProfile: 'mantik', model: 'sonnet', tasks: [{ id: 'R1-01' }] }], [{ name: 'mantik', model: 'sonnet' }, { name: 'arayuz', model: 'haiku' }])
+  assert.deepEqual(t.map(x => [x.role, x.model, x.tasks.length]), [['mantik', 'sonnet', 1], ['arayuz', 'haiku', 0]])
+})
+
+test('parseChangePlan: owns\'suz görev paralel koşmaz (öncekine bağlanır); kesilen göreve bağımlılık düşer', () => {
+  const r = parse({ goal: 'g', tasks: [
+    { id: 'A', agent: 'backend', text: 'a', owns: ['s.js'] },
+    { id: 'B', agent: 'frontend', text: 'b' },
+    { id: 'C', agent: 'frontend', text: 'c', owns: ['c.js'] },
+    { id: 'D', agent: 'backend', text: 'd', owns: ['d.js'] },
+    { id: 'E', agent: 'frontend', text: 'e', owns: ['e.js'] },
+  ] })
+  const t = Object.fromEntries(r.plan.tasks.map(x => [x.id, x.dependsOn]))
+  assert.deepEqual(t['R3-02'], ['R3-01'])
+  assert.deepEqual(t['R3-03'], ['R3-02'])
+  assert.deepEqual(t['R3-04'], [])
+})
+
+test('parseChangePlan: needsReassess, boş plan, bozuk çıktı', () => {
+  assert.deepEqual(parse({ needsReassess: true, reassessReason: 'Python gerekiyor' }), { needsReassess: true, reason: 'Python gerekiyor' })
+  assert.equal(parse({ goal: 'g', tasks: [{ agent: 'devops', text: 'x' }] }).plan, null)
+  assert.equal(parse('üzgünüm, plan yok'), null)
+})
+
+test('teamRoundSpec: görevler ajana göre gruplanır, model eşlenir, metin tur önekli', () => {
+  const r = parse({ goal: 'g', tasks: [
+    { agent: 'frontend', text: 'a', owns: ['a.js'] }, { agent: 'backend', text: 'b', owns: ['b.js'] }, { agent: 'frontend', text: 'c', owns: ['c.js'] },
+  ] })
+  const s = R.teamRoundSpec({ n: 3, plan: r.plan, models: { frontend: 'haiku' }, brief: 'B' })
+  assert.deepEqual(s.team.map(t => [t.role, t.model, t.tasks.map(x => x.id)]), [['frontend', 'haiku', ['R3-01', 'R3-03']], ['backend', 'sonnet', ['R3-02']]])
+  assert.match(s.team[0].tasks[0].text, /^Değişiklik turu 3: a/)
+  assert.equal(s.goal, 'g')
+})
+
+test('spawn profili round-plan: araçsız, sonnet, izole, tek atış', () => {
+  const { args, usageType } = Spawn.oneShot('round-plan', { systemPrompt: R.CHANGE_PLAN_SYSTEM, prompt: 'p' }, { mcpArgs: () => ['--strict-mcp-config'], permissionArgs: () => [] })
+  assert.equal(usageType, 'round-plan')
+  assert.equal(args[args.indexOf('--tools') + 1], '')
+  assert.match(args[args.indexOf('--model') + 1], /sonnet/)
+  assert.equal(args[args.indexOf('--max-turns') + 1], '2')
+  assert.equal(args.at(-1), 'p')
 })
 
 fs.rmSync(tmp, { recursive: true, force: true })

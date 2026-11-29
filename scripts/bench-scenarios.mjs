@@ -122,6 +122,12 @@ export const SCENARIOS = {
     changes: ['feature'],
     note: 'roomsession sohbet — orta boy özellik (localStorage geçmişi + sayaç)',
   },
+  // Ekip ölçekli değişiklik (Aşama 2): çok parçalı istek → kapı "team" → artımlı planlayıcı.
+  'change-settings': {
+    tileType: 'roomsession', seed: 'change-seed', gapSec: 0,
+    changes: ['settings'],
+    note: 'roomsession sohbet — çok parçalı istek (ayarlar + mola modu + kalıcılık + test)',
+  },
   'change-seq3': {
     tileType: 'roomsession', seed: 'change-seed', gapSec: 0,
     changes: ['text', 'button', 'bugfix'],
@@ -139,6 +145,11 @@ export const CHANGE_REQUESTS = {
     + "(ISO tarih dizgilerinden oluşan bir dizi) bir kayıt eklensin ve sayfanın altında id'si today-count olan alanda "
     + "bugün tamamlanan pomodoro sayısı görünsün. Saf mantığı history.js'e addSession(history, date) ve "
     + "countToday(history, now) olarak yaz (addSession yeni dizi döndürsün) ve testlerini ekle.",
+  settings: "Ayarlar ekle. Kullanıcı odak süresini (id'si focus-minutes olan sayı alanı, varsayılan 25) ve mola süresini "
+    + "(id'si break-minutes, varsayılan 5) değiştirebilsin. Ayarlar localStorage'da 'pomodoro-settings' anahtarında saklansın. "
+    + "Odak süresi bitince sayaç kendiliğinden mola moduna geçsin, mola bitince yeniden odak moduna dönsün. "
+    + "Sayfada id'si mode olan alanda o anki mod ('Odak' ya da 'Mola') yazsın. "
+    + "Mod geçiş mantığını timer.js'te nextMode(mode) olarak yaz ('focus' → 'break' → 'focus') ve testlerini ekle.",
 }
 
 // Bir senaryonun sohbet mesajları (chatPromptsFrom: başka senaryonun goal'ü ya da chatPrompts'u).

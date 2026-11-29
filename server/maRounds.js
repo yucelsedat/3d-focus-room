@@ -174,3 +174,119 @@ export function validateRequest(request) {
   if (t.length > MAX_REQUEST) return { ok: false, error: `İstek çok uzun (en fazla ${MAX_REQUEST} karakter).` }
   return { ok: true, request: t }
 }
+
+// ── Artımlı planlayıcı (Aşama 2) ──────────────────────────────────────────────
+// Boyut kapısı "team" dediğinde tek atış, araçsız bir model çağrısı isteği mevcut
+// ekibe dağıtılmış en küçük görev planına çevirir (spawnProfiles 'round-plan').
+// Model ne derse desin güvenlik kuralları burada kodla uygulanır: en fazla 4 görev,
+// yalnız mevcut ajanlar, "baştan yaz" görevi yok, owns'suz görev sıraya bağlanır.
+const MAX_ROUND_TASKS = 4
+// Yalnız PROJE düzeyinde yeniden yazma. Geniş desen (sıfırdan kur / yeniden yaz) meşru
+// görevleri düşürüyordu (2026-11-29 e2e: "sayacı sıfırdan kur…" içeren arayüz görevi düştü,
+// plan tek göreve indi, kurtarma turu yanlış role gitti). Dosya düzeyi disiplin worker prompt'unda.
+const REWRITE_RE = /(proje|uygulama|kod\s*taban|her\s*şey|tamam)\S*\s+(\S+\s+){0,2}?(baştan|sıfırdan)\s*(yaz|oluştur|kur|yap)|(baştan|sıfırdan)\s+(yeni\s+)?(bir\s+)?(proje|uygulama)\b|rewrite\s+(the\s+)?(whole|entire)\b/i
+
+export const CHANGE_PLAN_SYSTEM = `Sen çalışan bir yazılım projesinin değişiklik planlayıcısısın. Kullanıcının değişiklik isteğini, projenin MEVCUT ekibindeki ajanlara dağıtılacak en küçük artımlı görev planına çevirirsin. Kod yazmazsın, araç kullanamazsın; yalnız JSON üretirsin.
+
+Kurallar:
+- Proje zaten çalışıyor. Yalnız isteğin gerektirdiği değişiklikleri planla. Projeyi baştan yazma ya da var olan bir dosyayı yeniden oluşturma görevi verme; görevler mevcut dosyalarda hedefli değişiklik ya da yeni dosya ekleme olsun.
+- Yalnız verilen ajanları kullan ("agent" alanı onlardan birinin adı). İstek mevcut ajanların hiçbirinin işine girmiyorsa (ör. ekipte olmayan yeni bir dil ya da altyapı) "needsReassess": true yaz, nedenini "reassessReason"a koy ve "tasks"ı boş bırak.
+- En fazla ${MAX_ROUND_TASKS} görev. İş tek ajanın tek turda bitireceği kadar küçükse TEK görev yaz.
+- Her görev "owns" alanında oluşturacağı ya da değiştireceği dosyaları listeler. Aynı anda koşabilecek iki görev ortak dosya paylaşmasın. Gerçek bağımlılık yoksa "dependsOn": [] — bağımsız görevler paralel koşar.
+- Yeni paket gerekiyorsa package.json değişikliği ve kurulum TEK bir ilk görevde olsun; ona ihtiyaç duyan görevler dependsOn ile ona bağlansın.
+- "goal" bağımsız bir doğrulayıcı tarafından denetlenir: dosyaları okuyabilir ve kısa kabuk komutları çalıştırabilir, ama tarayıcı AÇAMAZ. Her kriter bir dosyanın içeriği ya da bir komutun çıkış koduyla kanıtlanabilsin. Projenin kontrol komutları verildiyse "hâlâ 0 ile çıkıyor" kriterini ekle. "Görünüyor", "güzel" gibi göz isteyen ifadeler kullanma.
+
+SADECE şu JSON'u üret (başka metin yok):
+{"needsReassess": false, "reassessReason": "", "goal": "<doğrulanabilir hedef>", "tasks": [{"id": "<R<tur>-01>", "agent": "<ajan adı>", "text": "<somut görev>", "dependsOn": [], "owns": ["<dosya yolu>"]}], "why": "<1 cümle: neden bu bölüş>"}`
+
+const fmDescription = (content) => /^description:\s*(.+)$/m.exec(/^---\r?\n([\s\S]*?)\r?\n---/.exec(content || '')?.[1] || '')?.[1]?.replace(/^["']|["']$/g, '').trim() || ''
+
+// agents: RoomEnv.readEnv().agents ({ name, content }). snapshot: RoomEnv.projectSnapshot().
+export function buildChangePlanPrompt({ n, request, plan, agents, claudeMd = '', snapshot = null, lastDiffStat = '', history = '', checks = [] }) {
+  const ag = agents.map(a => `- ${a.name}: ${fmDescription(a.content) || '(açıklama yok)'}`).join('\n') || '- (yok)'
+  const planTxt = plan ? `Hedef: ${plan.goal}\n${(plan.tasks || []).map(t => `- [${t.agent}] ${t.text}${t.owns?.length ? ` (dosyalar: ${t.owns.join(', ')})` : ''}`).join('\n')}` : '(yok)'
+  const files = snapshot ? `${(snapshot.files || []).map(f => `- ${f}`).join('\n') || '- (boş)'}${snapshot.truncated ? `\n(toplam ${snapshot.total} dosya, ilk ${snapshot.files.length} gösterildi)` : ''}` : '(bilinmiyor)'
+  return `# Değişiklik isteği (Tur ${n})
+${request}
+
+## Ekip (yalnız bunlar)
+${ag}
+
+## Projenin ilk planı
+${planTxt}
+
+## Önceki değişiklik turları
+${history || '(yok)'}
+${lastDiffStat ? `\n## Son turda değişen dosyalar\n${lastDiffStat}\n` : ''}
+## Proje talimatları (CLAUDE.md, baş)
+${String(claudeMd || '').slice(0, 2000) || '(yok)'}
+
+## Dosyalar
+${files}
+${snapshot?.packageJson ? `\npackage.json:\n\`\`\`json\n${snapshot.packageJson}\n\`\`\`` : ''}
+## Kontrol komutları
+${checks.length ? checks.join(', ') : '(yok)'}
+
+Görev id'lerini R${n}-01, R${n}-02 … biçiminde yaz. Sistem yönergendeki JSON'u üret.`
+}
+
+function extractJson(text) {
+  const t = String(text || '')
+  const fence = /```(?:json)?\s*([\s\S]*?)```/.exec(t)
+  const body = fence ? fence[1] : t
+  const a = body.indexOf('{'), b = body.lastIndexOf('}')
+  if (a < 0 || b <= a) return null
+  try { return JSON.parse(body.slice(a, b + 1)) } catch { return null }
+}
+
+// Model çıktısı → güvenli tur planı. normalizePlan: RoomEnv.normalizePlan (bilinmeyen ajan düşer).
+// Döner: null (geçersiz) | { needsReassess, reason } | { plan: { goal, tasks }, scale, dropped, why }
+export function parseChangePlan(text, { n, agentNames, normalizePlan }) {
+  const j = extractJson(text)
+  if (!j || typeof j !== 'object') return null
+  if (j.needsReassess === true) return { needsReassess: true, reason: String(j.reassessReason || 'İstek mevcut ekibin dışında.').slice(0, 400) }
+  const dropped = []
+  const raw = (Array.isArray(j.tasks) ? j.tasks : []).filter(t => {
+    if (t && typeof t.text === 'string' && REWRITE_RE.test(t.text)) { dropped.push(`baştan yazma görevi: ${t.text.slice(0, 40)}`); return false }
+    return true
+  })
+  const np = normalizePlan({ goal: j.goal, tasks: raw }, agentNames)
+  dropped.push(...(np?.dropped || []))
+  if (!np?.plan) return { plan: null, dropped }
+  let tasks = np.plan.tasks
+  if (tasks.length > MAX_ROUND_TASKS) {
+    dropped.push(...tasks.slice(MAX_ROUND_TASKS).map(t => `görev (fazla): ${t.text.slice(0, 40)}`))
+    tasks = tasks.slice(0, MAX_ROUND_TASKS)
+  }
+  // Kararlı id'ler (R<n>-NN) — dependsOn eşlenir; kesilen görevlere bağımlılık düşer.
+  const map = new Map(tasks.map((t, i) => [t.id, `R${n}-${String(i + 1).padStart(2, '0')}`]))
+  tasks = tasks.map(t => ({ ...t, id: map.get(t.id), dependsOn: t.dependsOn.filter(d => map.has(d)).map(d => map.get(d)) }))
+  // owns'suz görev hangi dosyalara dokunacağını söylemiyor → paralel koşmasın: öncekine bağla.
+  for (let i = 1; i < tasks.length; i++) {
+    const t = tasks[i]
+    if ((!t.owns.length || !tasks[i - 1].owns.length) && !t.dependsOn.length) t.dependsOn = [tasks[i - 1].id]
+  }
+  return { plan: { goal: np.plan.goal, tasks }, scale: tasks.length === 1 ? 'direct' : 'team', dropped, why: String(j.why || '').slice(0, 300) }
+}
+
+// Görevi olmayan oda ajanları da tur manifestinde (tasks: []) — doğrulama eksik bulunca
+// orkestratörün kurtarma görevi işi doğru role verebilsin (yalnız görevli roller olsaydı
+// arayüz işi mantık ajanına gidiyordu). members: [{ name, model }].
+export function withIdleMembers(team, members) {
+  const have = new Set(team.map(t => t.role))
+  return [...team, ...members.filter(a => !have.has(a.name)).map(a => ({ role: a.name, agentProfile: a.name, model: a.model || 'sonnet', tasks: [] }))]
+}
+
+// Planlanmış turun ham manifest'i (görevler ajana göre gruplanır). models: { ajan: model }.
+export function teamRoundSpec({ n, plan, models, brief, stack = [] }) {
+  const order = []
+  const byAgent = new Map()
+  for (const t of plan.tasks) {
+    if (!byAgent.has(t.agent)) { byAgent.set(t.agent, []); order.push(t.agent) }
+    byAgent.get(t.agent).push({ id: t.id, text: `Değişiklik turu ${n}: ${t.text}`, dependsOn: t.dependsOn, owns: t.owns })
+  }
+  return {
+    stack, goal: plan.goal, projectBrief: brief || '',
+    team: order.map(a => ({ role: a, agentProfile: a, model: models[a] || 'sonnet', tasks: byAgent.get(a) })),
+  }
+}

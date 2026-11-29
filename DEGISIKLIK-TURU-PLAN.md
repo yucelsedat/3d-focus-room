@@ -8,9 +8,13 @@ Tarih: 2026-11-29 · Branch: `agent-setups-degisiklik-turu`
 |---|---|---|
 | 0 Ölçüm tabanı | ✅ | `bench/ASAMA11.md`: RoomProject (Opus) küçük değişiklik %0.004–0.008, orta %0.011; 15/15 kalite; sıcak oturum (seq3) −%20 |
 | 1 Sunucu: tur modeli | ✅ | `server/maRounds.js` + `POST /api/roomenv/:id/change` (yalnız direct; team → 422). `verify:rounds` 12 kontrol, `verify-rounds-e2e.mjs` 17 kontrol (1 gerçek tur: bugfix, Sonnet worker + Haiku verify, q=0.0023–0.0026, met, kalite ✓) |
-| 2 Artımlı planlayıcı | ⏳ | |
+| 2 Artımlı planlayıcı | ✅ | `round-plan` (Sonnet, araçsız, tek atış). Kapı "team" → planlayıcı; tek görev çıkarsa direct. `verify:rounds` 22, e2e 21 kontrol. Gerçek ekip turu (`change-settings`): plan 2 rol (mantik → arayuz, bağımlılık doğru), kurtarma yok, inceleme var, met, kalite ✓; planlayıcı q=0.0013 + tur q=0.0109 (worker 0.0028+0.0054, inceleme 0.0026, verify 0.0001) |
 | 3 Arayüz | ⏳ | mevcut MultiAgent sütunu tur planını "planned" olarak gösterip Başla ile koşabiliyor; istek kutusu yok |
 | 4 Karşılaştırma | ⏳ | RoomProject + `--model sonnet` kolu eklenecek (model farkı) |
+
+Aşama 2 gözlemleri:
+- İlk gerçek koşuda iki hata çıktı ve düzeltildi: (1) "baştan yazma" filtresi meşru görevi düşürdü ("sayacı sıfırdan kur…") → yalnız proje düzeyine daraltıldı; (2) tur manifestinde yalnız görevli roller olduğu için kurtarma görevi HTML işini mantık ajanına verdi → görevsiz oda ajanları da manifestte (`withIdleMembers`). Planlayıcının ham çıktısı artık `rounds.json`'da (`plan.raw`).
+- Ekip turunda inceleme tur maliyetinin ~%24'ü (0.0026 / 0.0109). Aşama 4'te RoomProject'in aynı istekteki maliyetiyle (`change-settings`) karşılaştırılacak.
 
 Aşama 1 gözlemleri:
 - Direct turda worker 5 dk TTL ile yazıyor (`cw5m`), RoomProject 1 saat. Arka arkaya turlarda önemli olabilir; Aşama 4'te bakılacak.

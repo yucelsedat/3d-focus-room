@@ -502,6 +502,16 @@ const CHANGE_CHECKS = {
     c.featLogic = r.ok === true
     c.featTest = /countToday/.test(testFilesText(dir))
   },
+  settings(dir, c) {
+    const html = readIf(path.join(dir, 'index.html'))
+    const js = allJs(dir)
+    c.setInputs = ['focus-minutes', 'break-minutes', 'mode'].every(id => new RegExp(`id\\s*=\\s*["']${id}["']`).test(html))
+    c.setStorage = /pomodoro-settings/.test(js) && /localStorage/.test(js)
+    const r = nodeEval(dir, `import { nextMode } from './timer.js'
+      console.log(JSON.stringify({ ok: nextMode('focus') === 'break' && nextMode('break') === 'focus' }))`)
+    c.setLogic = r.ok === true
+    c.setTest = /nextMode/.test(testFilesText(dir))
+  },
 }
 
 // keys: CHANGE_REQUESTS anahtarları. Regresyon: seed testleri yerinde + npm test 0.
@@ -581,6 +591,7 @@ const RUNNERS = {
   'change-bugfix': runRoomsessionChatIdlegap,
   'change-feature': runRoomsessionChatIdlegap,
   'change-seq3': runRoomsessionChatIdlegap,
+  'change-settings': runRoomsessionChatIdlegap,
 }
 
 // ── Ana akış ──────────────────────────────────────────────────────────────────

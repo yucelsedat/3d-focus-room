@@ -5298,7 +5298,9 @@ function resetMaRun(media) {
 // Koşu bittikten sonra aynı ekibe "şunu değiştir" isteği. Tur planı tile'a
 // (settings.round) yazılır; Başla (loop/start) onu çalıştırır. Önceki koşunun
 // recall'u tur kaydına (rounds.json) özetlenip sıfırlanır — tarih kaybolmaz.
-// Şimdilik yalnız direct (tek ajan, tek görev); ekip ölçekli istek Aşama 2'de.
+// Küçük istek direct (tek ajan, tek görev, planlayıcı yok); kapı "team" derse artımlı
+// planlayıcı (Aşama 2) mevcut ekibe en fazla 4 görev dağıtır — tek görev çıkarsa yine direct.
+const roundPlanning = new Set()   // tur planlayıcısı çalışan tile'lar (çift tık koruması)
 app.post('/api/roomenv/:mediaId/change', async (req, res) => {
   const media = await findRoomEnvMedia(req.params.mediaId)
   if (!media) return res.status(404).json({ error: 'Agent Setups tile\'ı bulunamadı' })
@@ -5318,39 +5320,77 @@ app.post('/api/roomenv/:mediaId/change', async (req, res) => {
   const currentRan = current != null && (store.rounds.some(r => r.n === current && r.status && r.status !== 'planned') || (rec && rec.iteration > 0))
   if (!currentRan) return res.status(400).json({ error: 'Önce mevcut planı Başla ile çalıştır; değişiklik koşu bittikten sonra istenir.' })
 
-  const gate = Rounds.classifyChangeScale(v.request)
-  if (gate.scale !== 'direct') {
-    return res.status(422).json({ error: `Bu istek ekip planı gerektiriyor (${gate.reason}). Artımlı planlayıcı henüz yok — isteği küçük parçalara böl ya da "Yeniden değerlendir" ile planı güncelle.`, scale: gate.scale })
-  }
   const env = RoomEnv.readEnv(dir)
   const agents = env.agents.map(a => ({ name: a.name, model: agentModelOf(a.content) })).filter(a => readAgentProfile(a.name, media.roomId))
-  const owner = Rounds.pickOwner({ request: v.request, plan: env.plan, agents })
-  if (!owner) return res.status(400).json({ error: 'Odada çalıştırılabilir ajan profili yok (Ajanlar sütunu).' })
+  if (!agents.length) return res.status(400).json({ error: 'Odada çalıştırılabilir ajan profili yok (Ajanlar sütunu).' })
 
-  // Biten koşuyu tur kaydına geçir (bu özellikten önce koşmuş tur 0 dahil).
+  // Biten koşuyu tur kaydına geçir (bu özellikten önce koşmuş tur 0 dahil) — yalnız bellekte;
+  // diske tur planı başarıyla kurulunca yazılır.
   if (rec && !store.rounds.some(r => r.n === current && r.finishedAt)) {
     store = Rounds.upsertRound(store, current, { ...(current === 0 ? { request: null, scale: 'plan' } : {}), ...Rounds.summarizeRecall(rec), finishedAt: rec.updatedAt || new Date().toISOString() })
   }
   const n = Rounds.nextRoundNo(store)
-  const spec = Rounds.directRoundSpec({ n, request: v.request, owner, checks: Rounds.projectChecks(dir), brief: env.idea || em.manifest.projectBrief, stack: em.manifest.stack })
+  const checks = Rounds.projectChecks(dir)
+  const brief = env.idea || em.manifest.projectBrief
+  const gate = Rounds.classifyChangeScale(v.request)
+  let spec, scale = gate.scale, owner = null, planInfo = null
+  if (gate.scale === 'direct') {
+    owner = Rounds.pickOwner({ request: v.request, plan: env.plan, agents })
+    spec = Rounds.directRoundSpec({ n, request: v.request, owner, checks, brief, stack: em.manifest.stack })
+  } else {
+    // Artımlı planlayıcı (Aşama 2): tek atış, araçsız; nötr cwd (oda CLAUDE.md'si prompt'ta).
+    if (roundPlanning.has(key)) return res.status(409).json({ error: 'Tur planı zaten hazırlanıyor.' })
+    roundPlanning.add(key)
+    try {
+      const last = Rounds.lastRound(store)
+      let lastDiffStat = ''
+      if (last?.startCommit) { try { lastDiffStat = maGit.diffSince(dir, last.startCommit, 1).stat } catch {} }
+      const prompt = Rounds.buildChangePlanPrompt({
+        n, request: v.request, plan: env.plan, agents: env.agents.filter(a => agents.some(x => x.name === a.name)),
+        claudeMd: env.claudeMd, snapshot: RoomEnv.projectSnapshot(dir), lastDiffStat, history: Rounds.roundContext(store, 5), checks,
+      })
+      const sp = Spawn.oneShot('round-plan', { model: 'sonnet', systemPrompt: Rounds.CHANGE_PLAN_SYSTEM, prompt }, SPAWN_CTX)
+      const { text, failed, quota } = await runClaudeCapture(sp.args, { cwd: os.tmpdir(), usageType: sp.usageType, envOverrides: sp.env })
+      if (failed && !text) return res.status(502).json({ error: `Tur planı alınamadı: ${failed}` })
+      const pr = Rounds.parseChangePlan(text, { n, agentNames: agents.map(a => a.name), normalizePlan: RoomEnv.normalizePlan })
+      if (!pr) return res.status(502).json({ error: 'Planlayıcı geçerli bir plan üretemedi — isteği biraz netleştirip tekrar dene.' })
+      if (pr.needsReassess) return res.status(422).json({ needsReassess: true, error: `Bu istek mevcut ekibin dışında: ${pr.reason} "Yeniden değerlendir" ile ekibi güncelle.` })
+      if (!pr.plan) return res.status(502).json({ error: `Planlayıcının görevleri geçersizdi (${pr.dropped.join('; ') || 'görev yok'}).` })
+      scale = pr.scale
+      planInfo = { why: pr.why, dropped: pr.dropped, quotaPoints: quota?.points ?? null, gate: gate.reason, raw: String(text || '').slice(0, 6000) }
+      spec = Rounds.teamRoundSpec({ n, plan: pr.plan, models: Object.fromEntries(agents.map(a => [a.name, a.model])), brief, stack: em.manifest.stack })
+      if (scale === 'direct') owner = agents.find(a => a.name === pr.plan.tasks[0].agent)
+    } finally {
+      roundPlanning.delete(key)
+    }
+    if (loopPool.get(key)?.running) return res.status(409).json({ error: 'Planlama sürerken ekip başlatıldı — tur kaydedilmedi.' })
+  }
   const manifest = parseManifest(JSON.stringify(spec))
   if (!manifest) return res.status(500).json({ error: 'Tur planı kurulamadı.' })
-  manifest.direct = true
   manifest.round = n
-  manifest.maxIterations = 3   // 1 görev + kurtarma payı
   manifest.roundContext = Rounds.roundContext(store)
+  // parseManifest görevsiz üyeleri atar; kurtarma için oda ajanlarını sonradan ekle.
+  manifest.team = Rounds.withIdleMembers(manifest.team, agents)
+  if (scale === 'direct') {
+    manifest.direct = true      // inceleme yok, tek görev
+    manifest.maxIterations = 3  // 1 görev + kurtarma payı
+  }
+  const ownerName = owner?.name || null
 
-  store = Rounds.upsertRound(store, n, { request: v.request, scale: gate.scale, owner: owner.name, status: 'planned', createdAt: new Date().toISOString() })
+  store = Rounds.upsertRound(store, n, {
+    request: v.request, scale, owner: ownerName, status: 'planned', createdAt: new Date().toISOString(),
+    ...(planInfo ? { plan: { why: planInfo.why, dropped: planInfo.dropped, quotaPoints: planInfo.quotaPoints, raw: planInfo.raw } } : {}),
+  })
   try {
     Rounds.writeRounds(dir, store)
     resetMaRun(media)   // recall + rol oturumları + worktree'ler: yeni tur temiz başlar (dosyalar kalır)
-    await saveMaSettings(key, { ...settings, round: { n, request: v.request, scale: gate.scale, manifest }, status: 'planned' })
+    await saveMaSettings(key, { ...settings, round: { n, request: v.request, scale, manifest }, status: 'planned' })
   } catch (err) {
     console.error('[rounds] tur kaydedilemedi:', err)
     return res.status(500).json({ error: err.message })
   }
-  console.error(`[rounds] oda=${media.roomId} tur=${n} scale=${gate.scale} sahip=${owner.name}/${owner.model}`)
-  res.json({ round: { n, request: v.request, scale: gate.scale, owner: owner.name, manifest }, rounds: store.rounds })
+  console.error(`[rounds] oda=${media.roomId} tur=${n} kapı=${gate.scale} scale=${scale} görev=${manifest.team.reduce((k, t) => k + t.tasks.length, 0)} roller=[${manifest.team.filter(t => t.tasks.length).map(t => `${t.role}/${t.model}`)}]${planInfo ? ` plan-q=${planInfo.quotaPoints} düşen=${planInfo.dropped.length}` : ''}`)
+  res.json({ round: { n, request: v.request, scale, owner: ownerName, manifest, plan: planInfo && { ...planInfo, raw: undefined } }, rounds: store.rounds })
 })
 
 // Architect fazı (SSE, tek atış): fikri analiz eder, manifest üretir, tile'a kaydeder.
