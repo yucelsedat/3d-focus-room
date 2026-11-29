@@ -16,7 +16,8 @@
     "verify:quota": "node scripts/verify-quota-ledger.mjs",
     "verify:guard": "node scripts/verify-bash-guard.mjs",
     "verify:spawn": "node scripts/verify-spawn-argv.mjs",
-    "verify:crew": "node scripts/verify-crew.mjs"
+    "verify:crew": "node scripts/verify-crew.mjs",
+    "verify:rounds": "node scripts/verify-rounds.mjs"
   },
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "^7.7.0",

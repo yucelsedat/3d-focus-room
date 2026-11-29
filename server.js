@@ -20,6 +20,7 @@ import { cliModel, VERIFY_MODEL, PARTIAL_STREAM_TILES } from './server/sessions/
 import { registerLibraryRoutes } from './server/library.js';
 import * as maGit from './server/maGit.js';
 import * as RoomEnv from './server/roomEnv.js';
+import * as Rounds from './server/maRounds.js';
 import { ROOMENV_TEMPLATES } from './server/roomEnvTemplates.js';
 import { HOOK_PRESETS } from './src/utils/roomEnv.js';
 import { normalizeTaskGraph, pickWave } from './server/maGraph.js';
@@ -4758,6 +4759,9 @@ class MultiAgentRunner extends LoopRunner {
     if (opts.owns?.length) {
       p += `\nBu görevin dosyaları (sahibi sensin): ${opts.owns.join(', ')}. Başka dosyaya ancak zorunluysa küçük Edit'le dokun.\n`
     }
+    if (manifest.roundContext) {
+      p += `\nÖnceki değişiklik turları (proje bu isteklerle bugünkü hâline geldi):\n${manifest.roundContext}\n`
+    }
     if (opts.inWorktree) {
       p += `\nİZOLE ÇALIŞMA: Bu görev kendine ait bir git worktree'sinde koşuyor (başka görevler aynı anda kendi kopyalarında çalışıyor olabilir); işin bitince sistem değişikliklerini ana projeye birleştirecek. Bu yüzden: npm/pnpm/yarn install ÇALIŞTIRMA ve git komutu (commit/merge/checkout/reset/stash) çalıştırma. package.json'u yalnız bu görevin dosyasıysa düzenle (bağımlılığı dependencies'e yaz) — kurulumu sistem birleştirmeden sonra ana projede yapar; bu yüzden yeni paketi bu turda çalıştırıp deneyemezsin, kodu yine de eksiksiz yaz.\n`
     }
@@ -4890,17 +4894,20 @@ class MultiAgentRunner extends LoopRunner {
     if (!this.running) this._budgetBase = null
     // Git izolasyonu: direct fast-path'te gerek yok (tek görev, review yok). Kurulamazsa
     // (git yok / kullanıcının kendi deposu) koşu eski sıralı davranışla sürer.
-    if (!this.running && !this.spec.manifest.direct) {
+    // Değişiklik turu direct olsa da git'te izlenir (başlangıç/bitiş commit'i, review tabanı).
+    if (!this.running && (!this.spec.manifest.direct || this.spec.manifest.round)) {
       this.git = maGit.ensureRepo(this.dir)
       if (!this.git.ok || !this.git.managed) {
         console.error(`[multiagent] git izolasyonu kapalı (${this.mediaId}): ${this.git.error || 'klasör kullanıcının git deposu'} — sıralı mod`)
       }
     }
+    const wasRunning = this.running
     await super.start()
     const rec = readRecall(this.roomId, this.mediaId)
     if (rec && (rec.status === 'met' || rec.status === 'maxed')) {
       sessionPool.evictPrefix(`multiagent:${this.mediaId}:`)
     }
+    if (!wasRunning && rec && this.onFinish) { try { this.onFinish(rec) } catch (e) { console.error('[multiagent] onFinish:', e.message) } }
   }
 
   // Havuz doluysa (POOL_BUSY) kısa aralıklarla bekle: paralel dalgada iki worker aynı
@@ -5259,14 +5266,16 @@ const MA_NOT_FOUND = { error: 'MultiAgent tile bulunamadı' }
 // Agent Setups (roomenv) MultiAgent sütunu: manifest, kaydedilmiş ortam planından kurulur
 // (Ajanlar sütunundaki roller + önericinin görevleri) — ayrı mimar çağrısı yok.
 // key: plan değişince eski koşunun (recall/worktree) sıfırlanması için.
+// Oda ajan dosyasının frontmatter modeli (yoksa sonnet).
+const agentModelOf = (content) => (/^model:\s*(\S+)/m.exec(/^---\r?\n([\s\S]*?)\r?\n---/.exec(content || '')?.[1] || '')?.[1] || 'sonnet').replace(/["']/g, '')
+
 function envManifest(roomId) {
   const env = RoomEnv.readEnv(roomProjectDir(roomId))
   const plan = env.plan
   if (!plan?.tasks?.length || !plan.goal) return null
-  const modelOf = (content) => (/^model:\s*(\S+)/m.exec(/^---\r?\n([\s\S]*?)\r?\n---/.exec(content || '')?.[1] || '')?.[1] || 'sonnet').replace(/["']/g, '')
   const team = env.agents
     .map(a => ({
-      role: a.name, agentProfile: a.name, model: modelOf(a.content),
+      role: a.name, agentProfile: a.name, model: agentModelOf(a.content),
       tasks: plan.tasks.filter(t => t.agent === a.name).map(t => ({ id: t.id, text: t.text, dependsOn: t.dependsOn, owns: t.owns })),
     }))
     .filter(t => t.tasks.length)
@@ -5284,6 +5293,65 @@ function resetMaRun(media) {
   sessionPool.evictPrefix(`multiagent:${key}:`)
   try { maGit.dropMediaWorktrees(roomProjectDir(media.roomId), maWorktreeRoot(media.roomId), key) } catch {}
 }
+
+// ── Değişiklik turu (DEGISIKLIK-TURU-PLAN.md Aşama 1) ─────────────────────────
+// Koşu bittikten sonra aynı ekibe "şunu değiştir" isteği. Tur planı tile'a
+// (settings.round) yazılır; Başla (loop/start) onu çalıştırır. Önceki koşunun
+// recall'u tur kaydına (rounds.json) özetlenip sıfırlanır — tarih kaybolmaz.
+// Şimdilik yalnız direct (tek ajan, tek görev); ekip ölçekli istek Aşama 2'de.
+app.post('/api/roomenv/:mediaId/change', async (req, res) => {
+  const media = await findRoomEnvMedia(req.params.mediaId)
+  if (!media) return res.status(404).json({ error: 'Agent Setups tile\'ı bulunamadı' })
+  if (!requireRoomEnv(res, media.roomId)) return
+  const key = String(media.id)
+  if (loopPool.get(key)?.running) return res.status(409).json({ error: 'Ekip çalışıyor — bitmesini bekle ya da durdur.' })
+  const v = Rounds.validateRequest(req.body?.request)
+  if (!v.ok) return res.status(400).json({ error: v.error })
+  const em = envManifest(media.roomId)
+  if (!em) return res.status(400).json({ error: 'Kayıtlı plan yok — önce ortamı öner ve onayla.' })
+
+  const dir = roomProjectDir(media.roomId)
+  const settings = maSettings(media)
+  const rec = readRecall(media.roomId, key)
+  let { store } = Rounds.ensureBase(Rounds.readRounds(dir), em.key)
+  const current = settings.planKey === em.key ? (settings.round?.n ?? 0) : null
+  const currentRan = current != null && (store.rounds.some(r => r.n === current && r.status && r.status !== 'planned') || (rec && rec.iteration > 0))
+  if (!currentRan) return res.status(400).json({ error: 'Önce mevcut planı Başla ile çalıştır; değişiklik koşu bittikten sonra istenir.' })
+
+  const gate = Rounds.classifyChangeScale(v.request)
+  if (gate.scale !== 'direct') {
+    return res.status(422).json({ error: `Bu istek ekip planı gerektiriyor (${gate.reason}). Artımlı planlayıcı henüz yok — isteği küçük parçalara böl ya da "Yeniden değerlendir" ile planı güncelle.`, scale: gate.scale })
+  }
+  const env = RoomEnv.readEnv(dir)
+  const agents = env.agents.map(a => ({ name: a.name, model: agentModelOf(a.content) })).filter(a => readAgentProfile(a.name, media.roomId))
+  const owner = Rounds.pickOwner({ request: v.request, plan: env.plan, agents })
+  if (!owner) return res.status(400).json({ error: 'Odada çalıştırılabilir ajan profili yok (Ajanlar sütunu).' })
+
+  // Biten koşuyu tur kaydına geçir (bu özellikten önce koşmuş tur 0 dahil).
+  if (rec && !store.rounds.some(r => r.n === current && r.finishedAt)) {
+    store = Rounds.upsertRound(store, current, { ...(current === 0 ? { request: null, scale: 'plan' } : {}), ...Rounds.summarizeRecall(rec), finishedAt: rec.updatedAt || new Date().toISOString() })
+  }
+  const n = Rounds.nextRoundNo(store)
+  const spec = Rounds.directRoundSpec({ n, request: v.request, owner, checks: Rounds.projectChecks(dir), brief: env.idea || em.manifest.projectBrief, stack: em.manifest.stack })
+  const manifest = parseManifest(JSON.stringify(spec))
+  if (!manifest) return res.status(500).json({ error: 'Tur planı kurulamadı.' })
+  manifest.direct = true
+  manifest.round = n
+  manifest.maxIterations = 3   // 1 görev + kurtarma payı
+  manifest.roundContext = Rounds.roundContext(store)
+
+  store = Rounds.upsertRound(store, n, { request: v.request, scale: gate.scale, owner: owner.name, status: 'planned', createdAt: new Date().toISOString() })
+  try {
+    Rounds.writeRounds(dir, store)
+    resetMaRun(media)   // recall + rol oturumları + worktree'ler: yeni tur temiz başlar (dosyalar kalır)
+    await saveMaSettings(key, { ...settings, round: { n, request: v.request, scale: gate.scale, manifest }, status: 'planned' })
+  } catch (err) {
+    console.error('[rounds] tur kaydedilemedi:', err)
+    return res.status(500).json({ error: err.message })
+  }
+  console.error(`[rounds] oda=${media.roomId} tur=${n} scale=${gate.scale} sahip=${owner.name}/${owner.model}`)
+  res.json({ round: { n, request: v.request, scale: gate.scale, owner: owner.name, manifest }, rounds: store.rounds })
+})
 
 // Architect fazı (SSE, tek atış): fikri analiz eder, manifest üretir, tile'a kaydeder.
 // Akışta assistant olayları (mimarın düşünüşü) + sonda architect_done { manifest }.
@@ -5366,11 +5434,13 @@ app.post('/api/multiagent/:mediaId/loop/start', async (req, res) => {
     if (settings.planKey !== em.key) {
       resetMaRun(media)
       loopPool.delete(String(req.params.mediaId))
-      settings = { ...settings, idea: em.idea, status: 'planned', manifest: em.manifest, planKey: em.key }
+      settings = { ...settings, idea: em.idea, status: 'planned', manifest: em.manifest, planKey: em.key, round: null }
       await saveMaSettings(req.params.mediaId, settings)
     }
   }
-  const manifest = settings.manifest
+  // Değişiklik turu varsa onun planı koşar (temel plan settings.manifest'te kalır).
+  const roundNo = media.type === 'roomenv' ? (settings.round?.n ?? 0) : null
+  const manifest = settings.round?.manifest || settings.manifest
   if (!manifest || !manifest.goal || !Array.isArray(manifest.team) || !manifest.team.length) {
     return res.status(400).json({ error: 'Önce mimar ile ekip kur (manifest yok).' })
   }
@@ -5401,8 +5471,26 @@ app.post('/api/multiagent/:mediaId/loop/start', async (req, res) => {
   if (!runner) {
     runner = new MultiAgentRunner({ mediaId: req.params.mediaId, roomId: media.roomId, dir, spec, settings: runSettings })
     loopPool.set(String(req.params.mediaId), runner)
-  } else {
+  } else if (!runner.running) {
     runner.spec = spec; runner.settings = runSettings
+  }
+  // Agent Setups: turun başlangıç/bitiş commit'i ve sonucu rounds.json'a.
+  if (roundNo != null && !runner.running) {
+    const em = envManifest(media.roomId)
+    const roundsKey = em?.key
+    const startCommit = maGit.ensureRepo(dir).managed ? maGit.snapshot(dir, `focus-room: tur ${roundNo} başlangıcı`) : null
+    const save = (fields) => {
+      try {
+        const { store } = Rounds.ensureBase(Rounds.readRounds(dir), roundsKey)
+        const cur = store.rounds.find(r => r.n === roundNo)
+        Rounds.writeRounds(dir, Rounds.upsertRound(store, roundNo, { ...(roundNo === 0 && !cur ? { request: null, scale: 'plan' } : {}), ...fields(cur) }))
+      } catch (e) { console.error('[rounds] kayıt hatası:', e.message) }
+    }
+    save((cur) => ({ status: 'running', startedAt: cur?.startedAt || new Date().toISOString(), startCommit: cur?.startCommit || startCommit }))
+    runner.onFinish = (rec) => save(() => ({
+      ...Rounds.summarizeRecall(rec), finishedAt: new Date().toISOString(),
+      endCommit: maGit.ensureRepo(dir).managed ? maGit.snapshot(dir, `focus-room: tur ${roundNo} sonu`) : null,
+    }))
   }
   runner.attach(res)
   if (!runner.running) runner.start()   // await edilmez — sink üzerinden akar
@@ -5425,12 +5513,21 @@ app.get('/api/multiagent/:mediaId/loop/status', async (req, res) => {
   let manifest = settings.manifest || null
   // Agent Setups: gösterilen plan kayıtlı ortamınki; plan değiştiyse eski koşu geçersiz
   // (Başla onu sıfırlar) — çalışan döngü varken onunkini göster.
-  if (media.type === 'roomenv' && !(runner && runner.running)) {
+  let rounds = null, round = null
+  if (media.type === 'roomenv') {
     const em = envManifest(media.roomId)
-    manifest = em?.manifest || null
-    if (!em || settings.planKey !== em.key) recall = null
+    const fresh = em && settings.planKey === em.key
+    if (!(runner && runner.running)) {
+      manifest = (fresh && settings.round?.manifest) || em?.manifest || null
+      if (!fresh) recall = null
+    }
+    const store = Rounds.readRounds(roomProjectDir(media.roomId))
+    rounds = em && store.baseKey === em.key ? store.rounds : []
+    round = fresh && settings.round ? { n: settings.round.n, request: settings.round.request, scale: settings.round.scale } : null
   }
   res.json({
+    rounds,
+    round,
     idea: settings.idea || '',
     status: settings.status || 'draft',
     manifest,
