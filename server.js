@@ -18,6 +18,8 @@ import * as Quota from './server/quotaLedger.js';
 import * as Spawn from './server/sessions/spawnProfiles.js';
 import { cliModel, VERIFY_MODEL, PARTIAL_STREAM_TILES } from './server/sessions/spawnProfiles.js';
 import { registerLibraryRoutes } from './server/library.js';
+import * as maGit from './server/maGit.js';
+import { normalizeTaskGraph, pickWave } from './server/maGraph.js';
 import { sanitizeTimeline, createEmptyTimeline, sanitizeTimelineName, noteToText, itemAssetUrls, TL_LIMITS } from './src/utils/timelineModel.js';
 import { normalizeEffortSetting, isEffortLevel } from './src/utils/effort.js';
 import { DEFAULT_MODEL } from './src/utils/models.js';
@@ -472,6 +474,7 @@ function removeRoomDiskArtifacts(roomId) {
   const dirs = [
     roomGraphDir(roomId),
     roomProjectDir(roomId),       // .recall checkpoint'leri de bunun altında
+    maWorktreeRoot(roomId),       // multiagent görev worktree'leri (proje klasörü dışında)
     roomBlueprintDir(roomId),
     roomProjectJsonlDir(roomId),  // ~/.claude/projects/<cwd-key>/ roomsession geçmişi
     roomBlueprintJsonlDir(roomId),
@@ -1680,6 +1683,7 @@ app.delete('/api/media/:id', async (req, res) => {
     if (loop) { try { loop.abort(); } catch {} loopPool.delete(key); }
     sessionPool.evict(`roomsession:${key}`);
     sessionPool.evictPrefix(`multiagent:${key}:`);
+    if (item.type === 'multiagent') maGit.dropMediaWorktrees(roomProjectDir(item.roomId), maWorktreeRoot(item.roomId), key);
   }
 
   // ProjectView: dev server oda başına tek — bu odada BAŞKA projectview tile
@@ -4130,7 +4134,9 @@ async function verifyGoal({ goal, dir, model }) {
 // İş turunu mevcut roomsession PersistentSession'ı üzerinden sürmek için proxy sink.
 // PersistentSession'ın `res` arayüzünü taklit eder ama end()'te bağlantıyı KAPATMAZ;
 // tur olaylarını loop'un canlı client sink'ine forward eder, turun bitişini Promise ile bildirir.
-function makeTurnSink(getClientSink) {
+// tag: paralel worker'larda olaylara { maRole } eklenir — UI aynı anda akan iki
+// worker'ın olaylarını doğru masaya/role bağlasın (tag yoksa chunk aynen geçer).
+function makeTurnSink(getClientSink, tag = null) {
   let resolveDone
   const done = new Promise((r) => { resolveDone = r })
   let summary = ''
@@ -4142,9 +4148,11 @@ function makeTurnSink(getClientSink) {
     write(chunk) {
       const s = String(chunk)
       if (s.includes('"type":"done"')) return true   // tur bitiş işareti — client'a iletme
+      let parsed = null
       try {
         if (s.startsWith('data: ')) {
           const ev = JSON.parse(s.slice(6))
+          parsed = ev
           if (ev.type === 'assistant') {
             const t = (ev.message?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ')
             if (ev.message?.model === '<synthetic>') failure = t || 'API hatası (synthetic yanıt)'
@@ -4160,7 +4168,7 @@ function makeTurnSink(getClientSink) {
         }
       } catch {}
       const cs = getClientSink()
-      if (cs) { try { cs.write(chunk) } catch {} }
+      if (cs) { try { cs.write(tag && parsed ? sseLine({ ...parsed, ...tag }) : chunk) } catch {} }
       return true
     },
     end() { resolveDone() },
@@ -4454,22 +4462,22 @@ function missingAgentProfiles(manifest) {
   return names.filter(p => !readAgentProfile(p))
 }
 
-// Görevlere kararlı, okunur ID ata (ör. BE-01): eşleştirme kırılgan metin yerine ID ile
-// yapılır — orkestratör görev metnini yeniden yazarsa yanlış görevin "done" işaretlenip
-// iterasyon yakılmasını önler. Eski tile'larda kayıtlı düz string görevler de normalize edilir.
+// Paralellik (görev başına git worktree): aynı anda en fazla bu kadar worker.
+// 2 loop × 2 worker + sohbet tile'ları PERSIST_HARD_MAX (6) altında kalır.
+// FOCUS_ROOM_MA_PARALLEL: ölçüm anahtarı (1 = eski sıralı davranış; bench A/B için).
+const MA_MAX_PARALLEL = Math.min(3, Math.max(1, parseInt(process.env.FOCUS_ROOM_MA_PARALLEL || '2', 10) || 2))
+// Diff'li review: koşunun patch'i bu boyutu aşarsa reviewer'a yalnız stat verilir
+// (~15K token); aşmazsa patch prompt'a girer, reviewer tüm projeyi okumaz.
+const MA_REVIEW_PATCH_BYTES = 60_000
+// Görev worktree'leri proje klasörünün DIŞINDA: doğrulayıcı ve aynı odadaki diğer
+// tile'lar kopyaları görmez. room-projects/ zaten gitignore'da.
+function maWorktreeRoot(roomId) { return path.join(__dirname, 'room-projects', '.worktrees', String(roomId)) }
+
+// Görevlere kararlı, okunur ID ata (ör. BE-01) ve bağımlılık grafiğini kur: eşleştirme
+// kırılgan metin yerine ID ile yapılır. dependsOn vermeyen (eski) manifest tam sıralı
+// kalır — bkz. server/maGraph.js. Kayıtlı manifest'in çözülmüş deps'i korunur.
 function assignTaskIds(team) {
-  const used = new Set()
-  for (const t of team) {
-    const base = String(t.role || '').replace(/[^a-zA-ZğüşıöçĞÜŞİÖÇ0-9]/g, '').slice(0, 3).toUpperCase() || 'AG'
-    let a = base
-    for (let k = 2; used.has(a); k++) a = `${base}${k}`
-    used.add(a)
-    t.tasks = (Array.isArray(t.tasks) ? t.tasks : []).map((x, i) => {
-      const id = `${a}-${String(i + 1).padStart(2, '0')}`
-      return typeof x === 'string' ? { id, text: x } : { id: String(x?.id || id), text: String(x?.text ?? '').trim() }
-    }).filter(x => x.text)
-  }
-  return team
+  return normalizeTaskGraph(team).team
 }
 
 // Architect çıktısından manifesti güvenli parse et; geçersiz/eksikse null (güvenli taraf).
@@ -4485,10 +4493,13 @@ function parseManifest(text) {
     // Model kelepçesi: worker'lar yalnız sonnet/haiku olabilir — mimar yanlışlıkla
     // opus atarsa maliyet patlar (opus ≈ 5x sonnet).
     model: ['sonnet', 'haiku'].includes(String(t?.model || '').trim()) ? String(t.model).trim() : 'sonnet',
-    tasks: Array.isArray(t?.tasks) ? t.tasks.map(x => String(x).trim()).filter(Boolean) : [],
+    // Görev: string (eski format) veya { id, text, dependsOn, owns } (paralel format).
+    tasks: Array.isArray(t?.tasks)
+      ? t.tasks.filter(x => (typeof x === 'string' ? x.trim() : x && typeof x === 'object' && String(x.text || '').trim()))
+      : [],
   })).filter(t => t.role && t.agentProfile && t.tasks.length)
   if (!team.length) return null
-  assignTaskIds(team)   // string[] → {id, text}[] (İş 3: kararlı görev ID'leri)
+  const { parallel } = normalizeTaskGraph(team)   // → {id, text, deps, owns}[] + döngü/geçersiz ID temizliği
   // Ölü koşu freni: her görev ~1 iterasyon + review + kurtarma payı. Mimarın verdiği
   // değer bundan küçükse koşu bitiremeden 'maxed' olur ve TÜM token boşa gider.
   // Varsayılan da minIter'dir (eski sabit 8 küçük manifestleri şişiriyordu — plan.md P0-B).
@@ -4499,6 +4510,7 @@ function parseManifest(text) {
     goal: j.goal.trim(),
     maxIterations: Math.max(minIter, Math.min(20, parseInt(j.maxIterations, 10) || minIter)),
     projectBrief: String(j.projectBrief || '').trim(),
+    parallel,
     team,
   }
 }
@@ -4558,10 +4570,23 @@ class MultiAgentRunner extends LoopRunner {
     if (rec.manifestHash === mHash && Array.isArray(rec.tasks)) return
     rec.manifestHash = mHash
     rec.tasks = []
-    for (const m of manifest.team) for (const t of m.tasks) rec.tasks.push({ id: t.id, role: m.role, task: t.text, status: 'pending' })
+    for (const m of manifest.team) for (const t of m.tasks) {
+      rec.tasks.push({ id: t.id, role: m.role, task: t.text, status: 'pending', deps: t.deps, owns: t.owns || [] })
+    }
     rec.reviewDone = false
     rec.review = null
     rec.activeRole = null
+    rec.activeRoles = []
+    rec.maxParallel = this.git?.managed ? MA_MAX_PARALLEL : 1   // ölçüm/rapor için
+    // Diff'li review'un tabanı: koşu başındaki proje durumu (yalnız yönetilen depoda).
+    rec.baseCommit = this.git?.managed ? maGit.snapshot(this.dir, 'focus-room: multiagent koşu başlangıcı') : null
+  }
+
+  // Merge kilidi: aynı anda tek merge (trunk'ın çalışma ağacı tek; paralel merge onu bozar).
+  _mergeLocked(fn) {
+    const p = (this._mergeChain || Promise.resolve()).then(fn)
+    this._mergeChain = p.catch(() => {})
+    return p
   }
 
   // Sıradaki görevi seç. TOKEN FRENİ: manifest, mimar tarafından bağımlılık
@@ -4573,7 +4598,11 @@ class MultiAgentRunner extends LoopRunner {
   async _orchestrate(rec) {
     const manifest = this.spec.manifest
     const pending = rec.tasks.filter(t => t.status === 'pending')
-    if (pending.length) return { nextRole: pending[0].role, task: pending[0].task, taskId: pending[0].id }
+    if (pending.length) {
+      // Bağımlılık sırasına uyan ilk hazır görev (dependsOn'suz manifest'te = ilk bekleyen).
+      const t = pickWave(rec.tasks)[0] || pending[0]
+      return { nextRole: t.role, task: t.task, taskId: t.id }
+    }
     const remaining = rec.lastCheck && !rec.lastCheck.met ? (rec.lastCheck.remaining || []) : []
     if (!remaining.length) return null
 
@@ -4601,8 +4630,10 @@ class MultiAgentRunner extends LoopRunner {
   // kaynağı; rolün önceki işleri kısa roleState özeti olarak prompt'a girer.
   // Tek istisna: AYNI görev yarıda kaldıysa (çökme/limit) o görevin oturumuna
   // --resume edilir — çökme dayanıklılığı korunur.
-  async _workerTurn(rec, member, task, iterNo, taskId = null) {
+  // opts (worktree koşusu): { cwd, owns, inWorktree, tag, conflictFiles }
+  async _workerTurn(rec, member, task, iterNo, taskId = null, opts = {}) {
     const manifest = this.spec.manifest
+    const cwd = opts.cwd || this.dir
     const profile = readAgentProfile(member.agentProfile)
     if (!profile) throw new Error(`Agent profili eksik: ${member.agentProfile}`)
     const key = `multiagent:${this.mediaId}:${member.role}`
@@ -4619,7 +4650,7 @@ class MultiAgentRunner extends LoopRunner {
 
     let sys
     if (!sessionPool.get(key)) {
-      sys = `${profile.body}\n\nProje özeti: ${manifest.projectBrief || manifest.goal}\nÇalışma klasörün: ${this.dir}. Tüm dosyaları bu klasörün içinde oluştur ve düzenle; dışına çıkma.`
+      sys = `${profile.body}\n\nProje özeti: ${manifest.projectBrief || manifest.goal}\nÇalışma klasörün: ${cwd}. Tüm dosyaları bu klasörün içinde oluştur ve düzenle; dışına çıkma.`
     }
     const settings = {
       sessionId: rec.agentSessions[member.role] || null,
@@ -4629,8 +4660,8 @@ class MultiAgentRunner extends LoopRunner {
     // maxTurns: normal işi kesmeyecek kadar cömert, patolojik döngüyü (aynı dosyayı
     // defalarca baştan yazma) durduracak mekanik tavan — yalnız multiagent worker'da.
     // tools/maxBudgetUsd: plan.md P2 — tool tanım yükü ve kaçak koşu sigortası.
-    const sess = sessionPool.ensure(key, {
-      settings, cwd: this.dir, sys,
+    const sess = await this._ensureSession(key, {
+      settings, cwd, sys,
       maxTurns: manifest.direct ? 20 : 30,
       // Rol bazlı tool seti (Faz 2 İş 2.4): review gibi dar roller member.tools ile
       // daha da kısılır; varsayılan worker seti MA_WORKER_TOOLS.
@@ -4638,8 +4669,14 @@ class MultiAgentRunner extends LoopRunner {
       maxBudgetUsd: MA_WORKER_BUDGET_USD,
     })
     const respawns0 = sess.respawns   // koşu-başı respawn muhasebesi (faz1 İş 1.4)
-    const { sink, done } = makeTurnSink(() => this.clientSink)
+    const { sink, done } = makeTurnSink(() => this.clientSink, opts.tag ? { maRole: member.role } : null)
     let p = `# Görev (iterasyon ${iterNo}/${rec.maxIterations})\nRolün: ${member.role}\nGörev: ${task}\n`
+    if (opts.owns?.length) {
+      p += `\nBu görevin dosyaları (sahibi sensin): ${opts.owns.join(', ')}. Başka dosyaya ancak zorunluysa küçük Edit'le dokun.\n`
+    }
+    if (opts.inWorktree) {
+      p += `\nİZOLE ÇALIŞMA: Bu görev kendine ait bir git worktree'sinde koşuyor (başka görevler aynı anda kendi kopyalarında çalışıyor olabilir); işin bitince sistem değişikliklerini ana projeye birleştirecek. Bu yüzden: npm/pnpm/yarn install ÇALIŞTIRMA ve git komutu (commit/merge/checkout/reset/stash) çalıştırma. package.json'u yalnız bu görevin dosyasıysa düzenle (bağımlılığı dependencies'e yaz) — kurulumu sistem birleştirmeden sonra ana projede yapar; bu yüzden yeni paketi bu turda çalıştırıp deneyemezsin, kodu yine de eksiksiz yaz.\n`
+    }
     // roleState: taze bağlama rolün tamamlanan işlerinin kısa özeti (dosyalar diskte).
     const doneByRole = rec.tasks.filter(t => t.role === member.role && t.status === 'done')
     if (doneByRole.length) {
@@ -4711,11 +4748,19 @@ class MultiAgentRunner extends LoopRunner {
       // hedefli düzelt" diyor; tool seviyesinde de kilitle (Write/Bash yok).
       const summary = await this._workerTurn(rec,
         { role: 'code-reviewer', agentProfile: 'code-reviewer', model: 'sonnet', tools: 'Read,Glob,Grep,Edit' },
-        `Projeyi hedefe göre gözden geçir: "${this.spec.goal}". Bulduğun kritik hataları doğrudan ama Edit ile hedefli düzelt — dosyaları baştan yazma. Kritik olmayan iyileştirmeleri yalnız kısaca listele, uygulama.`, iterNo, 'REVIEW')
+        `Projeyi hedefe göre gözden geçir: "${this.spec.goal}". Bulduğun kritik hataları doğrudan ama Edit ile hedefli düzelt — dosyaları baştan yazma. Kritik olmayan iyileştirmeleri yalnız kısaca listele, uygulama.${this._reviewDiff(rec)}`, iterNo, 'REVIEW')
       rec.review = (summary || '').slice(0, 1500)
       rec.activeRole = null
       this._emit({ type: 'ma_task_done', iteration: iterNo, role: 'code-reviewer', task: 'review', summary: (summary || '').slice(0, 300) })
       return `[code-reviewer] ${summary}`
+    }
+
+    // Paralel dalga: bağımlılıkları bitmiş, rolü ve dosyaları çakışmayan görevler
+    // ayrı worktree'lerde aynı anda koşar. Tek görevlik dalga (veya yönetilen git
+    // deposu yoksa) aşağıdaki eski sıralı yoldan, doğrudan proje klasöründe yürür.
+    if (pending.length) {
+      const wave = pickWave(rec.tasks, { maxParallel: MA_MAX_PARALLEL, parallelOk: !!this.git?.managed })
+      if (this.git?.managed && (wave.length > 1 || wave[0]?.wt)) return this._runWave(rec, wave, iterNo)
     }
 
     // 1) Orkestratör sıradaki görevi seçer.
@@ -4745,11 +4790,147 @@ class MultiAgentRunner extends LoopRunner {
   // Loop kalıcı bitince (met/maxed) rol oturumlarını kapat — havuzu meşgul etmesinler.
   // 'stopped'ta kapatılmaz: kullanıcı kısa sürede devam ettirebilir (idle timer zaten var).
   async start() {
+    // Git izolasyonu: direct fast-path'te gerek yok (tek görev, review yok). Kurulamazsa
+    // (git yok / kullanıcının kendi deposu) koşu eski sıralı davranışla sürer.
+    if (!this.running && !this.spec.manifest.direct) {
+      this.git = maGit.ensureRepo(this.dir)
+      if (!this.git.ok || !this.git.managed) {
+        console.error(`[multiagent] git izolasyonu kapalı (${this.mediaId}): ${this.git.error || 'klasör kullanıcının git deposu'} — sıralı mod`)
+      }
+    }
     await super.start()
     const rec = readRecall(this.roomId, this.mediaId)
     if (rec && (rec.status === 'met' || rec.status === 'maxed')) {
       sessionPool.evictPrefix(`multiagent:${this.mediaId}:`)
     }
+  }
+
+  // Havuz doluysa (POOL_BUSY) kısa aralıklarla bekle: paralel dalgada iki worker aynı
+  // anda oturum açarken diğer tile'lar havuzu doldurmuş olabilir. ~5 dk sonra vazgeç.
+  async _ensureSession(key, opts) {
+    for (let i = 0; ; i++) {
+      try { return sessionPool.ensure(key, opts) }
+      catch (e) {
+        if (e.code !== 'POOL_BUSY' || i >= 60 || this.aborted) throw e
+        await new Promise(r => setTimeout(r, 5000))
+      }
+    }
+  }
+
+  // Review'a koşunun diff'i: reviewer tüm projeyi okumak yerine değişikliğe odaklanır.
+  // Yönetilen depo yoksa veya taban kaydı yoksa (eski recall) boş — eski tam review.
+  _reviewDiff(rec) {
+    if (!this.git?.managed || !rec.baseCommit) return ''
+    try {
+      maGit.snapshot(this.dir, 'focus-room: review öncesi')
+      const d = maGit.diffSince(this.dir, rec.baseCommit, MA_REVIEW_PATCH_BYTES)
+      if (!d.stat) return ''
+      let out = `\n\n## Bu koşuda değişenler (git diff ${rec.baseCommit.slice(0, 7)}..HEAD)\n${d.stat}\n`
+      out += d.patch
+        ? `\n\`\`\`diff\n${d.patch}\n\`\`\`\nİncelemeyi bu değişikliklere odakla; tüm projeyi baştan okuma — bir dosyayı yalnız diff yetmediğinde aç.`
+        : `\nPatch büyük olduğu için verilmedi: yalnız yukarıdaki değişen dosyaları incele, tüm projeyi baştan okuma.`
+      return out
+    } catch (e) {
+      console.error('[multiagent] review diff alınamadı:', e.message)
+      return ''
+    }
+  }
+
+  // Bir dalgayı koştur: her görev kendi worktree'sinde, merge'ler kilitle sırayla.
+  // Bir görev hata verirse diğerlerinin bitmesi beklenir (yarım süreç bırakılmaz),
+  // başarılılar birleştirilmiş olarak kalır, sonra hata fırlatılır (recall korunur).
+  async _runWave(rec, wave, iterNo) {
+    maGit.snapshot(this.dir, `focus-room: dalga ${iterNo} öncesi`)
+    // package.json var ama kurulmamış (ör. sıralı bir tur yazıp kurmadı): worktree'ler
+    // symlink'leyecek node_modules'ü önce trunk'ta kur.
+    if (fs.existsSync(path.join(this.dir, 'package.json')) && !fs.existsSync(path.join(this.dir, 'node_modules'))) {
+      await this._mergeLocked(() => this._installDeps(iterNo, 'dalga öncesi'))
+    }
+    rec.activeRoles = wave.map(t => t.role)
+    rec.activeRole = wave[0].role
+    rec.currentStep = wave.map(t => `[${t.role}] ${t.task}`).join(' ‖ ').slice(0, 200)
+    writeRecall(this.roomId, this.mediaId, rec)
+    const concurrent = wave.length > 1
+    const results = await Promise.allSettled(wave.map(t => this._runTaskInWorktree(rec, t, iterNo, concurrent)))
+    rec.activeRoles = []
+    rec.activeRole = null
+    writeRecall(this.roomId, this.mediaId, rec)
+    const failed = results.find(r => r.status === 'rejected')
+    if (failed) throw failed.reason
+    return results.map(r => r.value).filter(Boolean).join('\n')
+  }
+
+  async _installDeps(iterNo, why) {
+    this._emit({ type: 'ma_install', iteration: iterNo, reason: why })
+    const r = await maGit.installDeps(this.dir)
+    if (!r.ok) console.error(`[multiagent] npm install başarısız (${this.mediaId}, ${why}): ${r.error}`)
+    else if (!r.skipped) maGit.snapshot(this.dir, `focus-room: bağımlılıklar kuruldu (${why})`)   // lockfile değiştiyse kayda geç
+    this._emit({ type: 'ma_install_done', iteration: iterNo, ok: r.ok, error: r.ok ? null : r.error })
+    return r
+  }
+
+  async _runTaskInWorktree(rec, t, iterNo, concurrent) {
+    const member = this.spec.manifest.team.find(m => m.role === t.role)
+    if (!member) throw new Error(`Manifest'te rol yok: ${t.role}`)
+    const save = () => writeRecall(this.roomId, this.mediaId, rec)
+
+    if (!t.wt || !fs.existsSync(t.wt.path)) {
+      const w = maGit.addWorktree(this.dir, path.join(maWorktreeRoot(this.roomId), `${this.mediaId}-${t.id}`), `ma/${this.mediaId}/${t.id}`)
+      t.wt = { ...(t.wt || {}), path: w.path, branch: w.branch, base: w.base }
+      save()
+    }
+
+    // Önceki merge çakıştıysa: trunk'ı worktree'ye birleştir, çakışan dosyaları worker
+    // çözsün (görevi baştan yapmaktan çok daha ucuz). Bu görev dalgada YALNIZ koşar.
+    let conflictFiles = t.wt.resolving || []
+    if (t.wt.conflict && !t.wt.resolving) {
+      const m = maGit.mergeTrunkIntoWorktree(t.wt.path, this.git.trunk)
+      conflictFiles = m.files
+      if (!m.clean) { t.wt.resolving = m.files; save() }
+    }
+
+    this._emit({ type: 'ma_task', iteration: iterNo, role: t.role, task: t.task, taskId: t.id, parallel: concurrent, conflict: conflictFiles.length > 0 })
+    let summary = ''
+    if (!t.wt.conflict || conflictFiles.length) {
+      const text = conflictFiles.length
+        ? `Bu görevin (${t.id}: ${t.task}) değişiklikleri paralel çalışan başka bir görevin işiyle çakıştı. Şu dosyalarda git çakışma işaretleri (<<<<<<< ======= >>>>>>>) var: ${conflictFiles.join(', ')}. Her iki tarafın amacını koruyarak işaretleri çöz ve dosyaları çalışır bırak. Başka değişiklik yapma.`
+        : t.task
+      summary = await this._workerTurn(rec, member, text, iterNo, conflictFiles.length ? `${t.id}:merge` : t.id,
+        { cwd: t.wt.path, owns: t.owns, inWorktree: true, tag: concurrent })
+    }
+    if (conflictFiles.length) {
+      const left = maGit.leftoverMarkers(t.wt.path, conflictFiles)
+      if (left.length) throw new Error(`Çakışma işaretleri çözülmedi (${t.id}): ${left.join(', ')} — worktree korunuyor: ${t.wt.path}`)
+    }
+
+    const r = await this._mergeLocked(async () => {
+      maGit.commitAll(t.wt.path, `[${t.role}] ${t.id}: ${t.task}`.slice(0, 200))
+      maGit.snapshot(this.dir, 'focus-room: dış değişiklikler (merge öncesi)')
+      const m = maGit.mergeInto(this.dir, t.wt.branch, `focus-room: ${t.id} [${t.role}] birleştirildi`)
+      // Bağımlılıkları worker değil sistem kurar (kilit içinde: sonraki worktree hazır node_modules görür).
+      if (m.merged && maGit.needsInstall(m.changed)) await this._installDeps(iterNo, t.id)
+      return m
+    })
+
+    if (r.merged) {
+      maGit.removeWorktree(this.dir, t.wt.path, t.wt.branch)
+      delete t.wt
+      t.status = 'done'
+      t.iter = iterNo
+      t.merge = r.unchanged ? 'unchanged' : 'merged'
+      save()
+      this._emit({ type: 'ma_task_done', iteration: iterNo, role: t.role, task: t.task, taskId: t.id, summary: (summary || '').slice(0, 300) })
+      return `[${t.role}] ${t.task} — ${summary}`
+    }
+    if (r.conflict && !t.wt.conflict) {
+      t.wt.conflict = true
+      t.wt.conflictFiles = r.files
+      t.conflicts = (t.conflicts || 0) + 1
+      save()
+      this._emit({ type: 'ma_task_conflict', iteration: iterNo, role: t.role, taskId: t.id, files: r.files })
+      return `[${t.role}] ${t.task} — birleştirmede çakışma (${r.files.join(', ')}); sonraki turda çözülecek`
+    }
+    throw new Error(`Birleştirme başarısız (${t.id}): ${r.error || r.files.join(', ')} — worktree korunuyor: ${t.wt.path}`)
   }
 }
 
@@ -4833,7 +5014,10 @@ app.post('/api/multiagent/:mediaId/architect', async (req, res) => {
   } catch {}
 
   const workers = listAgentProfiles().filter(n => n !== 'project-architect')
-  const prompt = `Proje fikri:\n${idea}\n\nKurulu agent profilleri (agentProfile alanında SADECE bunları kullan):\n${workers.map(w => `- ${w}`).join('\n')}\n\nSistem yönergendeki formatta SADECE JSON manifest üret. Bana soru sorma, onay bekleme.`
+  // Paralel format eki (profil dosyası .claude/ altında gitignore'da — format sözleşmesi
+  // burada, kodla birlikte versiyonlanır). Eski string görev formatı da kabul edilir.
+  const parallelSpec = `PARALEL FORMAT EKİ — "tasks" elemanlarını string yerine nesne olarak yaz:\n{"id": "FE-01", "text": "somut görev", "dependsOn": ["BE-01"], "owns": ["public/index.html"]}\n- id: kısa, benzersiz kod (ROL-NN).\n- dependsOn: bu görev başlamadan BİTMİŞ olması gereken görev id'leri. Gerçek bağımlılık yoksa [] yaz — bağımsız görevler ayrı git worktree'lerinde AYNI ANDA koşar.\n- owns: görevin oluşturacağı/değiştireceği dosyalar. Aynı anda koşabilecek iki görev ortak dosya paylaşmasın.\n- Proje iskeleti, package.json, paket kurulumu ve ortak yapılandırma TEK bir ilk görevde olsun; onlara ihtiyaç duyan her görev bu göreve dependsOn versin (paralel görevler paket kuramaz).`
+  const prompt = `Proje fikri:\n${idea}\n\nKurulu agent profilleri (agentProfile alanında SADECE bunları kullan):\n${workers.map(w => `- ${w}`).join('\n')}\n\n${parallelSpec}\n\nSistem yönergendeki formatta (yukarıdaki görev nesnesi ekiyle) SADECE JSON manifest üret. Bana soru sorma, onay bekleme.`
 
   // Mimar yalnız okur + JSON üretir; argv: spawnProfiles 'architect'.
   const sp = Spawn.oneShot('architect', { model: profile.model, systemPrompt: profile.body, prompt }, SPAWN_CTX)

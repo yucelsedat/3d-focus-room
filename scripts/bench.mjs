@@ -193,6 +193,8 @@ async function ensureBenchRoom() {
 function cleanBenchProjectDir(roomId) {
   const dir = path.join(ROOT, 'room-projects', String(roomId))
   try { fs.rmSync(dir, { recursive: true, force: true }) } catch {}
+  // multiagent görev worktree'leri proje klasörünün dışında tutulur
+  try { fs.rmSync(path.join(ROOT, 'room-projects', '.worktrees', String(roomId)), { recursive: true, force: true }) } catch {}
   fs.mkdirSync(dir, { recursive: true })
 }
 
@@ -218,6 +220,14 @@ function freePort() {
     srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)) })
   })
 }
+// team-todo: API kontrolü + frontend dosyaları (paralel kolun ikinci yarısı da birleşti mi).
+async function checkTeamTodo(dir) {
+  const r = await checkTodoApi(dir)
+  r.checks.frontend = ['public/index.html', 'public/app.js'].every((f) => fs.existsSync(path.join(dir, f)))
+  r.ok = r.ok && r.checks.frontend
+  return r
+}
+
 async function checkTodoApi(dir) {
   const checks = {}
   let cmd = ['node', 'server.js']
@@ -262,12 +272,23 @@ async function checkTodoApi(dir) {
 }
 
 // ── Senaryo sürücüleri ────────────────────────────────────────────────────────
+// --manifest <dosya>: mimarı atla, kayıtlı manifest'i tile'a yaz (A/B kolları AYNI planı
+// koşsun — mimarın koşudan koşuya değişen çıktısı karşılaştırmayı bozmasın).
+// --save-manifest <dosya>: mimarın ürettiği manifest'i sonraki kollar için kaydet.
+const MANIFEST_IN = arg('manifest')
+const MANIFEST_OUT = arg('save-manifest')
+
 async function runDirectCafe() {
   const media = await api('POST', '/api/multiagent', tileBody({ idea: scenario.idea }))
   console.log(`  tile oluşturuldu: ${media.id}`)
 
   let manifest = null
-  await driveSSE('POST', `/api/multiagent/${media.id}/architect`, { idea: scenario.idea }, {
+  if (MANIFEST_IN) {
+    manifest = JSON.parse(fs.readFileSync(path.resolve(MANIFEST_IN), 'utf8'))
+    const content = JSON.stringify({ model: TILE_MODEL || undefined, effort: 'normal', permissionMode: 'bypassPermissions', idea: scenario.idea, status: 'planned', manifest })
+    await api('PUT', `/api/media/${media.id}`, { content })
+    console.log(`  manifest dosyadan yüklendi (${MANIFEST_IN}; roller=${manifest.team.map(t => t.role).join(',')})`)
+  } else await driveSSE('POST', `/api/multiagent/${media.id}/architect`, { idea: scenario.idea }, {
     onEvent: (ev) => {
       if (ev.type === 'architect_done') {
         manifest = ev.manifest
@@ -277,10 +298,15 @@ async function runDirectCafe() {
     },
   })
   if (!manifest) throw new Error('architect manifest üretmedi')
+  if (MANIFEST_OUT && !MANIFEST_IN) {
+    fs.writeFileSync(path.resolve(MANIFEST_OUT), JSON.stringify(manifest, null, 2))
+    console.log(`  manifest kaydedildi: ${MANIFEST_OUT}`)
+  }
 
   await driveSSE('POST', `/api/multiagent/${media.id}/loop/start`, {}, {
     onEvent: (ev) => {
-      if (ev.type === 'ma_task') console.log(`  [iter ${ev.iteration}] ${ev.role}: ${String(ev.task).slice(0, 80)}`)
+      if (ev.type === 'ma_task') console.log(`  [iter ${ev.iteration}]${ev.parallel ? ' ‖' : ''} ${ev.role}: ${String(ev.task).slice(0, 80)}`)
+      if (ev.type === 'ma_task_conflict') console.log(`  [iter ${ev.iteration}] ÇAKIŞMA ${ev.role}: ${(ev.files || []).join(', ')}`)
       if (ev.type === 'loop_iteration') console.log(`  iterasyon ${ev.recall?.iteration} bitti (status=${ev.recall?.status})`)
     },
   })
@@ -417,6 +443,7 @@ async function runRoomsessionChatIdlegap() {
 
 const RUNNERS = {
   'direct-cafe': runDirectCafe,
+  'team-todo': runDirectCafe,
   'roomsession-crud': runRoomsessionCrud,
   'roomsession-api-plus': runRoomsessionCrud,
   'roomsession-features': runRoomsessionCrud,
@@ -451,9 +478,10 @@ async function main() {
   const finishedAt = new Date()
   // Kalite: roomsession-crud için deterministik API kontrolü (model çağırmaz).
   let functional = null
-  if (['roomsession-crud', 'roomsession-api-plus', 'roomsession-features', 'roomsession-api-plus-chat', 'roomsession-chat3'].includes(scenarioName) && !error) {
+  if (['roomsession-crud', 'roomsession-api-plus', 'roomsession-features', 'roomsession-api-plus-chat', 'roomsession-chat3', 'team-todo'].includes(scenarioName) && !error) {
     const dir = path.join(ROOT, 'room-projects', String(bench.id))
-    functional = scenarioName === 'roomsession-crud' ? await checkTodoApi(dir)
+    functional = scenarioName === 'team-todo' ? await checkTeamTodo(dir)
+      : scenarioName === 'roomsession-crud' ? await checkTodoApi(dir)
       : scenarioName === 'roomsession-chat3' ? checkChat3(dir)
       : await checkTodoApiPlus(dir)
     console.log(`[bench] kalite (API kontrolü): ${functional.ok ? 'GEÇTİ' : 'KALDI'} ${JSON.stringify(functional.checks)}${functional.reason ? ' — ' + functional.reason : ''}`)
@@ -487,6 +515,9 @@ async function main() {
       epochMode: result.recall.epochMode || null,
       // Aşama 5: iterasyon başına verify kararı ve kalan iş sayısı (kalite/ilerleme izi)
       history: (result.recall.history || []).map((h) => ({ iter: h.iter, met: !!h.check?.met, remaining: (h.check?.remaining || []).length })),
+      // multiagent: görev başına hangi iterasyonda bitti / merge sonucu / çakışma sayısı
+      maxParallel: result.recall.maxParallel ?? null,
+      tasks: (result.recall.tasks || []).map((t) => ({ id: t.id, role: t.role, iter: t.iter ?? null, deps: t.deps ?? null, merge: t.merge ?? null, conflicts: t.conflicts || 0 })),
     } : null,
   }
 
