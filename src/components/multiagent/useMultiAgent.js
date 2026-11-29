@@ -3,7 +3,7 @@ import { crewReducer, initialCrew } from '../../agentfloor/crew'
 import { playDemo, DEMO_MANIFEST } from '../../agentfloor/demoScript'
 
 // MultiAgent durumu + aksiyonları: fikir → mimar (manifest) → orkestratör + worker ekibi.
-// İki yerde kullanılır: eski bağımsız MultiAgent tile'ı ve Proje Ortamı tile'ının
+// İki yerde kullanılır: eski bağımsız MultiAgent tile'ı ve Agent Setups tile'ının
 // MultiAgent sütunu. Sunucu: /api/multiagent/:mediaId/* (mediaId hangi tile'sa o).
 // Durum tek çağrıyla /loop/status'tan kurulur; loop çalışıyorsa SSE akışına yeniden bağlanır.
 // Oda ekibi (src/agentfloor): aynı SSE olayları crewReducer'a da akar.
@@ -87,8 +87,9 @@ export function useMultiAgent(id) {
     .then(r => r.json())
     .then(d => {
       if (d.error) return
-      if (d.recall) setRecall(d.recall)
-      if (d.manifest) setManifest(d.manifest)
+      // Sunucu ne diyorsa o (Agent Setups'ta plan değişince manifest/recall değişir ya da boşalır).
+      setRecall(d.recall || null)
+      setManifest(d.manifest || null)
       setMissingProfiles(d.missingProfiles || [])
       setRunning(!!d.running)
       syncCrew(d)
@@ -229,6 +230,6 @@ export function useMultiAgent(id) {
 
   return {
     id, idea, setIdea, manifest, missingProfiles, recall, running, phase, activeTasks, liveText, error,
-    setReplan, uiState, crew, showCrew, setCrewVisible, demo, toggleDemo, buildTeam, startLoop, stopLoop,
+    setReplan, uiState, refresh: refreshStatus, crew, showCrew, setCrewVisible, demo, toggleDemo, buildTeam, startLoop, stopLoop,
   }
 }

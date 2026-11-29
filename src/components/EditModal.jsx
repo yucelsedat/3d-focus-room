@@ -130,7 +130,7 @@ export function EditModal() {
   // Defter tile: metin tile'ının bir sütunu kadar (4 geniş × 5 yüksek)
   const DEFTER_W = MD_COL_W
   const DEFTER_H = MD_H
-  // Proje Ortamı tile: metin tile sütunlarıyla aynı ölçü, ROOMENV_COLS sütun yan yana
+  // Agent Setups tile: metin tile sütunlarıyla aynı ölçü, ROOMENV_COLS sütun yan yana
   const ROOMENV_W = MD_COL_W * ROOMENV_COLS
   const ROOMENV_H = MD_H
 
@@ -146,9 +146,9 @@ export function EditModal() {
     { id: 'header',      kind: 'media',  label: '🔤 Başlık',      size: [4, 1] },
     { id: 'sticky',      kind: 'media',  label: '🗒 Sticky Not',  size: [4, 4] },
     { id: 'defter',      kind: 'media',  label: '📒 Defter',      size: [DEFTER_W, DEFTER_H] },
-    // Proje Ortamı: metin tile'ı gibi 4 birimlik sütunlar (fikir · talimat · kural · ajan · MCP ·
+    // Agent Setups: metin tile'ı gibi 4 birimlik sütunlar (fikir · talimat · kural · ajan · MCP ·
     // skill · hook · MultiAgent). MultiAgent ayrı tile olarak eklenmez (eskiler çalışır).
-    { id: 'roomenv',     kind: 'agents', label: '🧰 Proje Ortamı', size: [ROOMENV_W, ROOMENV_H] },
+    { id: 'roomenv',     kind: 'agents', label: '🧰 Agent Setups', size: [ROOMENV_W, ROOMENV_H] },
     { id: 'session',     kind: 'agents', label: '🤖 Session',     size: [6, 4] },
     { id: 'roomchat',    kind: 'agents', label: '🧠 RoomChat',    size: [6, 4] },
     { id: 'roomsession', kind: 'agents', label: '🏗 RoomProject', size: [6, 4] },
@@ -502,7 +502,7 @@ export function EditModal() {
           })
         })
         const d = await r.json()
-        if (!r.ok) throw new Error(d.error || 'Proje Ortamı tile oluşturulamadı')
+        if (!r.ok) throw new Error(d.error || 'Agent Setups tile oluşturulamadı')
         addMedia(d)
         closeModal()
       } catch (err) {
@@ -1021,7 +1021,7 @@ export function EditModal() {
                   <div style={{ flex: 1, marginRight: '10px' }}>
                     <span style={s.mediaItemLabel}>
                       {m.type === 'video' ? '🎬' : m.type === 'youtube' ? '▶️' : m.type === 'markdown' ? '📝' : m.type === 'canvas' ? '🎨' : m.type === 'session' ? '🤖' : m.type === 'roomchat' ? '🧠' : m.type === 'roomsession' ? '🏗' : m.type === 'projectview' ? '🖥' : m.type === 'bluprint' ? '📐' : m.type === 'multiagent' ? '🤝' : m.type === 'roomenv' ? '🧰' : m.type === 'defter' ? '📒' : m.type === 'sticky' ? '🗒' : m.type === 'header' ? '🔤' : '🖼'}{' '}
-                      {m.type === 'youtube' ? 'YouTube Video' : m.type === 'markdown' ? 'Metin' : m.type === 'canvas' ? 'Canvas' : m.type === 'session' ? 'AI Session' : m.type === 'roomchat' ? 'Oda Sohbeti' : m.type === 'roomsession' ? 'Oda Projesi' : m.type === 'projectview' ? 'ProjectView' : m.type === 'bluprint' ? 'Blueprint' : m.type === 'multiagent' ? 'MultiAgent' : m.type === 'roomenv' ? 'Proje Ortamı' : m.type === 'defter' ? 'Defter' : m.type === 'sticky' ? 'Sticky Not' : m.type === 'header' ? 'Başlık' : (m.url || '').split('/').pop()}
+                      {m.type === 'youtube' ? 'YouTube Video' : m.type === 'markdown' ? 'Metin' : m.type === 'canvas' ? 'Canvas' : m.type === 'session' ? 'AI Session' : m.type === 'roomchat' ? 'Oda Sohbeti' : m.type === 'roomsession' ? 'Oda Projesi' : m.type === 'projectview' ? 'ProjectView' : m.type === 'bluprint' ? 'Blueprint' : m.type === 'multiagent' ? 'MultiAgent' : m.type === 'roomenv' ? 'Agent Setups' : m.type === 'defter' ? 'Defter' : m.type === 'sticky' ? 'Sticky Not' : m.type === 'header' ? 'Başlık' : (m.url || '').split('/').pop()}
                     </span>
                     <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
                       <label style={{ fontSize: '11px', color: '#888', display: 'flex', alignItems: 'center' }}>
@@ -1511,20 +1511,20 @@ export function EditModal() {
             </div>
           )}
 
-          {/* Proje Ortamı */}
+          {/* Agent Setups */}
           {activeTab === 'roomenv' && (
             <div style={s.inputGroup}>
-              <p style={{ color: '#5eead4', fontSize: '13px', margin: '0 0 6px', fontWeight: 600 }}>🧰 Proje Ortamı (odaya özel Claude ayarları)</p>
+              <p style={{ color: '#5eead4', fontSize: '13px', margin: '0 0 6px', fontWeight: 600 }}>🧰 Agent Setups (odaya özel Claude ayarları)</p>
               <p style={{ color: '#777', fontSize: '11px', margin: 0, lineHeight: 1.5 }}>
                 Bu odanın ajanlarının (RoomProject, MultiAgent) kullanacağı <b>CLAUDE.md</b>, <b>kurallar</b>, <b>rol profilleri</b>,
-                <b> MCP sunucuları</b>, <b>skill'ler</b> ve <b>hook'lar</b>; en sağda <b>MultiAgent</b> sütunu — ortam onaylanınca
-                proje fikrini yazarsın, mimar ekibi kurar, ekip hedef doğrulanana kadar projeyi otonom geliştirir. Ayarlar metin tile'ı gibi yan yana sütunlar halinde duvara eklenir ve
+                <b> MCP sunucuları</b>, <b>skill'ler</b> ve <b>hook'lar</b>; en sağda <b>MultiAgent</b> sütunu. Fikir sütununa projeni
+                yazarsın; önerici ajan(lar)ı ve görev planını belirler, onaylayınca <b>Başla</b> ekibi doğrudan çalıştırır. Ayarlar metin tile'ı gibi yan yana sütunlar halinde duvara eklenir ve
                 odanın proje klasörüne (room-projects/&lt;oda&gt;/) Claude Code'un kendi düzeninde yazılır — klasörü
                 terminalde açtığında da aynısı yüklenir. Oda ajanları global ayarlarını değil <b>yalnız bunları</b> görür.
                 Ortam onaylanmadan bu odada RoomProject ve MultiAgent başlatılamaz. Oda başına bir tane.
               </p>
               {roomEnvStatus?.hasTile && (
-                <p style={{ color: '#f59e0b', fontSize: '11px', margin: '8px 0 0' }}>⚠ Bu odada zaten bir Proje Ortamı tile'ı var.</p>
+                <p style={{ color: '#f59e0b', fontSize: '11px', margin: '8px 0 0' }}>⚠ Bu odada zaten bir Agent Setups tile'ı var.</p>
               )}
             </div>
           )}
@@ -1533,7 +1533,7 @@ export function EditModal() {
             <div style={{ ...s.inputGroup, border: '1px solid #7f1d1d', background: 'rgba(248,113,113,0.08)', borderRadius: '8px', padding: '10px 12px' }}>
               <p style={{ color: '#f87171', fontSize: '12px', margin: 0, lineHeight: 1.5 }}>
                 ⛔ Bu odanın proje ortamı hazır değil: {roomEnvStatus.missing.join('; ')}.
-                Önce <b>🧰 Proje Ortamı</b> tile'ını {roomEnvStatus.hasTile ? '' : 'ekleyip '}ayarları <b>Kaydet ve onayla</b>.
+                Önce <b>🧰 Agent Setups</b> tile'ını {roomEnvStatus.hasTile ? '' : 'ekleyip '}ayarları <b>Kaydet ve onayla</b>.
               </p>
             </div>
           )}

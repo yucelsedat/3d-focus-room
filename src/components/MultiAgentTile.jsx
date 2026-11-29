@@ -6,7 +6,7 @@ import { useMultiAgent } from './multiagent/useMultiAgent'
 import { MultiAgentBody, MultiAgentControls } from './multiagent/MultiAgentBody'
 import { MA_THEME_LEGACY, MA_KEYFRAMES } from './multiagent/maTheme'
 
-// Bağımsız MultiAgent tile'ı (eski tip): yeni eklenmez — MultiAgent artık Proje Ortamı
+// Bağımsız MultiAgent tile'ı (eski tip): yeni eklenmez — MultiAgent artık Agent Setups
 // tile'ının bir sütunu. Odalarda zaten duran tile'lar çalışmaya devam eder.
 // Durum/aksiyonlar useMultiAgent'ta, gövde MultiAgentBody'de (sütunla ortak).
 // Oda ekibi (src/agentfloor) tile'ın önündeki zeminde 3D karakterler olarak çalışır.

@@ -1,4 +1,4 @@
-// MultiAgent gövdesinin temaları (MultiAgentBody): eski tile (mor) ve Proje Ortamı sütunu (teal).
+// MultiAgent gövdesinin temaları (MultiAgentBody): eski tile (mor) ve Agent Setups sütunu (teal).
 // k: yazı ölçeği çarpanı; wBold/wBody: kalın/gövde ağırlıkları.
 
 export const MA_THEME_LEGACY = {

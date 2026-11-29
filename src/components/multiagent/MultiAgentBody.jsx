@@ -4,7 +4,7 @@ import React from 'react'
 
 // MultiAgent gövdesi (draft → planned → running → done) ve üst kontroller; useMultiAgent'ın
 // döndürdüğü `ma` ile çalışır. Tema iki yerde farklı: eski tile (mor, 200 px/birim) ve
-// Proje Ortamı sütunu (teal, 160 px/birim, Fraunces/DM Sans). `locked` → ortam onaylı
+// Agent Setups sütunu (teal, 160 px/birim, Fraunces/DM Sans). `locked` → ortam onaylı
 // değil: fikir yazılabilir ama Ekip Kur / Başlat kapalı (sunucu da aynı kapıyı uygular).
 
 const ROLE_PALETTE = ['#60a5fa', '#4ade80', '#f59e0b', '#c084fc', '#f87171', '#2dd4bf']
@@ -55,12 +55,19 @@ export function MultiAgentControls({ ma, th }) {
   )
 }
 
-export function MultiAgentBody({ ma, th, locked = null }) {
+// envMode (Agent Setups sütunu): fikir ve plan ortamdan gelir — fikir kutusu, Ekip Kur,
+// Yeniden planla ve Yeni Proje yok; yalnız plan önizlemesi + Başla. `preview`: kaydedilmemiş
+// öneri planı (Başla kilitliyken de görünsün diye).
+export function MultiAgentBody({ ma, th, locked = null, envMode = false, preview = null }) {
   const { c } = th
   const fs = (n) => `${Math.round(n * th.k)}px`
   const btn = (bg, fg, border) => btnStyle(th, bg, fg, border)
   const stopKeys = (e) => e.stopPropagation()
-  const { uiState, manifest, recall, phase, activeTasks, liveText, missingProfiles } = ma
+  const { recall, phase, activeTasks, liveText, missingProfiles } = ma
+  const manifest = (envMode && preview && !ma.running) ? preview : ma.manifest
+  const uiState = envMode && !ma.running
+    ? (recall?.status === 'met' && !preview ? 'done' : manifest ? 'planned' : 'empty')
+    : ma.uiState
   const tasks = recall?.tasks || []
   const doneCount = tasks.filter(t => t.status === 'done').length
   const iter = recall?.iteration || 0
@@ -83,6 +90,15 @@ export function MultiAgentBody({ ma, th, locked = null }) {
         <div style={{ padding: '8px 12px', border: `1px solid ${c.warn}55`, borderRadius: 8, color: c.warn, fontSize: fs(15), fontWeight: th.wBold, lineHeight: 1.4 }}>
           ⛔ {locked}
         </div>
+      )}
+
+      {/* EMPTY (envMode) — plan henüz yok */}
+      {uiState === 'empty' && (
+        <p style={{ color: c.mute, fontSize: fs(17), fontWeight: th.wBody, margin: 0, lineHeight: 1.55 }}>
+          <b style={{ color: c.accent, fontWeight: th.wBold }}>Fikir</b> sütununa projeni yaz ve <b style={{ color: c.accent, fontWeight: th.wBold }}>Ortamı öner →</b> de:
+          ajan(lar) <b style={{ color: c.ink, fontWeight: th.wBold }}>Ajanlar</b> sütununda, görev planı burada belirir.
+          İnceleyip <b style={{ color: c.ink, fontWeight: th.wBold }}>Kaydet ve onayla</b> dedikten sonra <b style={{ color: c.accent, fontWeight: th.wBold }}>Başla</b> ekibi doğrudan çalıştırır.
+        </p>
       )}
 
       {/* DRAFT — fikir girişi */}
@@ -161,13 +177,13 @@ export function MultiAgentBody({ ma, th, locked = null }) {
             </div>
           )}
           <div style={{ display: 'flex', gap: '8px', marginTop: 'auto' }}>
-            <button style={btn(c.panel, c.mute, c.line)} onClick={() => ma.setReplan(true)}>← Yeniden planla</button>
+            {!envMode && <button style={btn(c.panel, c.mute, c.line)} onClick={() => ma.setReplan(true)}>← Yeniden planla</button>}
             <button
               style={{ ...btn(c.primary, c.primaryInk), flex: 1, opacity: missingProfiles.length || locked ? 0.45 : 1, cursor: missingProfiles.length || locked ? 'not-allowed' : 'pointer' }}
               disabled={missingProfiles.length > 0 || !!locked}
               onClick={ma.startLoop}
             >
-              Başlat → ({manifest.maxIterations} iterasyon)
+              {envMode ? 'Başla →' : 'Başlat →'} ({manifest.maxIterations} iterasyon)
             </button>
           </div>
         </>
@@ -243,7 +259,9 @@ export function MultiAgentBody({ ma, th, locked = null }) {
             </div>
           )}
           {recall?.usage && <div style={{ color: c.faint, fontSize: fs(13), fontFamily: th.mono }}>toplam tüketim: {fmtUsage(recall.usage)}</div>}
-          <button style={{ ...btn(c.primary, c.primaryInk), marginTop: 'auto' }} onClick={() => ma.setReplan(true)}>Yeni Proje</button>
+          {envMode
+            ? <div style={{ color: c.faint, fontSize: fs(14), marginTop: 'auto' }}>Yeni iş için Fikir sütununda yeni öneri al ve kaydet — Başla yeni planla sıfırdan başlar.</div>
+            : <button style={{ ...btn(c.primary, c.primaryInk), marginTop: 'auto' }} onClick={() => ma.setReplan(true)}>Yeni Proje</button>}
         </>
       )}
     </>
