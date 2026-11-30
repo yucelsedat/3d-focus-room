@@ -209,3 +209,8 @@ n=1 koşu, araya serpiştirildi. Kontrol, Aşama 4'ün 3 CR koşusuyla birleşti
   hiçbirini yapmıyor. Karşılığında CR'de tur kaydı, git'te Geri al ve bağımsız doğrulama var.
 
 Ölçüm maliyeti: 8 koşu, ~%0.07 haftalık kota.
+
+**Karar (kullanıcı, 2026-11-30):** iki davranış varsayılan oldu. Sıcak direct tur açık; inceleme
+`auto`, yani yalnız ≥3 görev ya da ≥3 rollü ekip turunda yapılıyor. RoomProject sohbet rolüne
+indirildi: yeni tile'da LoopFlow yok, değişiklikler Agent Setups'tan yapılıyor. Not: bundan sonraki
+`bench.mjs --arm round` koşuları bu varsayılanlarla ölçer; Aşama 4 CR sayıları eski davranışındır.

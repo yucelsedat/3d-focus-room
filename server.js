@@ -4559,13 +4559,20 @@ const MA_MAX_PARALLEL = Math.min(3, Math.max(1, parseInt(process.env.FOCUS_ROOM_
 const MA_REVIEW_PATCH_BYTES = 60_000
 // Görev worktree'leri proje klasörünün DIŞINDA: doğrulayıcı ve aynı odadaki diğer
 // tile'lar kopyaları görmez. room-projects/ zaten gitignore'da.
-// Değişiklik turu deney anahtarları (DEGISIKLIK-TURU-PLAN.md Aşama 4 sonrası A/B):
-//   FOCUS_ROOM_ROUND_WARM=1   direct tur worker'ı turlar arasında sıcak kalır (ayrı anahtar,
-//                             abonelik TTL'i = 1 saat); ROUND_WARM_MAX_TURNS turdan sonra tazelenir
-//   FOCUS_ROOM_ROUND_REVIEW=0 ekip turunda code-review atlanır
-const ROUND_WARM = process.env.FOCUS_ROOM_ROUND_WARM === '1'
+// Değişiklik turu varsayılanları (bench/ASAMA11.md §Aşama 4b, kullanıcı kararı 2026-11-30):
+//   sıcak direct tur — worker turlar arasında sıcak kalır (ayrı anahtar, abonelik TTL'i =
+//     1 saat), ROUND_WARM_MAX_TURNS turdan sonra tazelenir. seq3 −%15. Kapat: FOCUS_ROOM_ROUND_WARM=0
+//   inceleme 'auto' — ekip turunda code-review yalnız büyük turda (≥3 görev ya da ≥3 rol);
+//     2 görev/2 rol turda kaliteye katkısı ölçülmedi, maliyetin ~%27'si. Zorla: FOCUS_ROOM_ROUND_REVIEW=1|0
+const ROUND_WARM = process.env.FOCUS_ROOM_ROUND_WARM !== '0'
 const ROUND_WARM_MAX_TURNS = 4
-const ROUND_REVIEW = process.env.FOCUS_ROOM_ROUND_REVIEW !== '0'
+const ROUND_REVIEW = process.env.FOCUS_ROOM_ROUND_REVIEW === '1' ? 'always' : process.env.FOCUS_ROOM_ROUND_REVIEW === '0' ? 'never' : 'auto'
+function roundSkipsReview(manifest) {
+  if (!manifest?.round || ROUND_REVIEW === 'always') return false
+  if (ROUND_REVIEW === 'never') return true
+  const busy = (manifest.team || []).filter(t => t.tasks?.length)
+  return busy.reduce((n, t) => n + t.tasks.length, 0) < 3 && busy.length < 3
+}
 
 function maWorktreeRoot(roomId) { return path.join(__dirname, 'room-projects', '.worktrees', String(roomId)) }
 
@@ -4849,7 +4856,7 @@ class MultiAgentRunner extends LoopRunner {
     // Tüm manifest görevleri bittiyse son adım: code-review turu (bir kez, hard-coded).
     // Direct fast-path'te review atlanır (plan.md P0-A: 1 iş turu + 1 verify yeter).
     const pending = rec.tasks.filter(t => t.status === 'pending')
-    if (!pending.length && (this.spec.manifest.direct || (this.spec.manifest.round && !ROUND_REVIEW)) && !rec.reviewDone) rec.reviewDone = true
+    if (!pending.length && (this.spec.manifest.direct || roundSkipsReview(this.spec.manifest)) && !rec.reviewDone) rec.reviewDone = true
     if (!pending.length && !rec.reviewDone && readAgentProfile('code-reviewer', this.roomId)) {
       rec.reviewDone = true
       rec.activeRole = 'code-reviewer'
