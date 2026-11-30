@@ -42,7 +42,8 @@ export async function getLastNotebook(kind) {
   const saved = storageGet(LAST_NOTEBOOK_KEY)
   if (saved) {
     const notebook = await getNotebook(Number(saved)).catch(() => null)
-    if (notebook && (!kind || notebook.kind === kind)) return notebook
+    // Odaya özgü defter kitaplığın "Defter" sekmesinde açılmaz
+    if (notebook && notebook.in_library !== false && (!kind || notebook.kind === kind)) return notebook
   }
   const notebooks = await getNotebooks()
   return notebooks.find((notebook) => !kind || notebook.kind === kind) ?? null

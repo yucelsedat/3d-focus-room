@@ -6,6 +6,8 @@
 // ayrı önek (id'ler farklı tablolardan gelir).
 import { create } from 'zustand'
 import { getCategories, getNotebooks } from '../../pages/library/api.js'
+import { forgetNotebook } from '../../pages/library/state.js'
+import { useStore } from '../../store/useStore'
 
 const LIB_RE = /^lib:(\d{1,12})$/
 
@@ -17,8 +19,8 @@ export function parseLibKey(key) {
 export const isLibKey = (key) => parseLibKey(key) !== null
 
 export const useLibrary = create(() => ({
-  byId: {},        // id → kitaplık defteri (api.js getNotebooks satırı, snake_case)
-  books: [],       // kitaplık sırası: raf, konum
+  byId: {},        // id → defter (api.js getNotebooks satırı, snake_case) — odaya özgüler dahil
+  books: [],       // kitaplık sırası: raf, konum (odaya özgüler de; menüler inLibrary ile süzer)
   categories: [],  // { id, name, position }
   state: 'idle',   // idle | loading | ready | error
 }))
@@ -33,7 +35,7 @@ const STALE_MS = 60_000
 export function refreshLibrary() {
   if (inflight) return inflight
   if (get().state !== 'ready') set({ state: 'loading' })
-  inflight = Promise.all([getNotebooks(), getCategories()])
+  inflight = Promise.all([getNotebooks({ all: true }), getCategories()])
     .then(([books, categories]) => {
       fetchedAt = Date.now()
       set({
@@ -69,5 +71,20 @@ export function forgetLibraryBook(id) {
     return { byId, books: s.books.filter((b) => b.id !== id) }
   })
 }
+
+// Sunucunun sildiği odaya özgü defterler (son tile'ı duvardan / odasıyla kalktı): listeden düşer,
+// kaldığı sayfa unutulur, eldeyse el boşalır (B artık "elinde defter yok" der)
+export function dropReleasedBooks(ids) {
+  if (!Array.isArray(ids) || !ids.length) return
+  const held = useStore.getState().heldNotebook
+  for (const id of ids) {
+    forgetLibraryBook(id)
+    forgetNotebook(id)
+    if (held === libKey(id)) useStore.getState().setHeldNotebook(null)
+  }
+}
+
+// Kitaplıkta duran defter mi (odaya özgü defter: in_library false — yalnız duvardaki tile'ıyla yaşar)
+export const inLibrary = (book) => book?.in_library !== false
 
 export const KIND_LABEL = { agenda: 'Ajanda', notes: 'Not defteri', pdf: 'PDF' }

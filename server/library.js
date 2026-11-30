@@ -55,6 +55,8 @@ function bookOut(b) {
     category_id: b.categoryId,
     shelf: b.shelf,
     position: b.position,
+    // false: odaya özgü defter — kitaplıkta görünmez, duvardaki tile'ıyla yaşar
+    in_library: !b.roomOnly,
   }
 }
 
@@ -97,6 +99,8 @@ function parseSettings(body, { create }) {
   const binding = BINDINGS.includes(body.binding) ? body.binding : null
   const category = int(body.category_id) ?? GENERAL_CATEGORY_ID
   const out = { title, color, paper, binding, category }
+  // Oluştururken in_library: false → odaya özgü; düzenlerken yalnız true anlamlı (kitaplığa al)
+  if (create) out.roomOnly = body.in_library === false
   if (create) {
     out.kind = kind
     out.binding = KIND_DEFAULTS[kind].binding
@@ -109,7 +113,62 @@ function parseSettings(body, { create }) {
     out.monthReview = flag(body.month_review, 1)
     out.habits = HABIT_LAYOUTS.includes(body.habits) ? body.habits : 'none'
   }
-  return { data: out }
+  return { data: out, promote: !create && body.in_library === true }
+}
+
+// ─── Odaya özgü defterler ───────────────────────────────────────────────────────
+// Defter tile'ı ({ notebook: 'lib:<id>' }), canvas / timeline kartı (src: 'lib:<id>') deftere
+// yalnız referanstır. Odaya özgü defter (roomOnly) referansı kalmayınca silinir.
+
+// Defter(ler)i bütün içeriğiyle siler (kitaplıktan silmeyle aynı)
+export function deleteBooks(prisma, ids) {
+  const bookId = { in: ids }
+  return prisma.$transaction([
+    prisma.shelfNote.deleteMany({ where: { bookId } }),
+    prisma.shelfPageTitle.deleteMany({ where: { bookId } }),
+    prisma.shelfFavorite.deleteMany({ where: { bookId } }),
+    prisma.shelfDrawing.deleteMany({ where: { bookId } }),
+    prisma.shelfHabit.deleteMany({ where: { bookId } }),
+    prisma.shelfBook.deleteMany({ where: { id: bookId } }),
+  ])
+}
+
+// Bir JSON metnindeki defter referansları: tırnak içinde tam "lib:<id>" (tile içeriği, kart src'si).
+// Metnin içinde geçen "lib:3" gibi yazılar da sayılabilir — fazla saymak yalnız silmeyi erteler.
+const LIB_REF = /"lib:(\d{1,12})"/g
+export function libIdsIn(text) {
+  const ids = []
+  if (typeof text === 'string') for (const m of text.matchAll(LIB_REF)) ids.push(Number(m[1]))
+  return ids
+}
+
+// Bütün duvarlar (defter tile'ları, canvas'lar) ve timeline'larda her deftere kaç referans var
+async function libReferences(prisma) {
+  const [media, timelines] = await Promise.all([
+    prisma.media.findMany({ where: { content: { contains: '"lib:' } }, select: { content: true } }),
+    prisma.timeline.findMany({ where: { content: { contains: '"lib:' } }, select: { content: true } }),
+  ])
+  const counts = new Map()
+  for (const row of [...media, ...timelines]) {
+    for (const id of libIdsIn(row.content)) counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  return counts
+}
+
+// Referansı kalmamış odaya özgü defterleri siler; silinenlerin id'lerini döner.
+// ids: yalnız bu defterlere bak (tile / oda silinince). minAgeMs: daha yeni defterlere dokunma —
+// defter oluşturulup tile'ı henüz eklenmemiş olabilir (periyodik süpürme).
+export async function sweepRoomBooks(prisma, { ids, minAgeMs = 0 } = {}) {
+  if (ids && !ids.length) return []
+  const where = { roomOnly: true }
+  if (ids) where.id = { in: [...new Set(ids)] }
+  if (minAgeMs) where.createdAt = { lt: new Date(Date.now() - minAgeMs) }
+  const books = await prisma.shelfBook.findMany({ where, select: { id: true } })
+  if (!books.length) return []
+  const refs = await libReferences(prisma)
+  const orphans = books.map((b) => b.id).filter((id) => !refs.has(id))
+  if (orphans.length) await deleteBooks(prisma, orphans)
+  return orphans
 }
 
 export function registerLibraryRoutes(app, prisma) {
@@ -139,7 +198,7 @@ export function registerLibraryRoutes(app, prisma) {
   async function shelfFill(db, categoryId) {
     const rows = await db.shelfBook.groupBy({
       by: ['shelf'],
-      where: { categoryId },
+      where: { categoryId, roomOnly: false },
       _count: { _all: true },
       _max: { position: true },
     })
@@ -165,6 +224,11 @@ export function registerLibraryRoutes(app, prisma) {
     const current = await db.shelfBook.findUnique({ where: { id } })
     const categoryId = await existingCategory(db, category)
     if (!current || current.categoryId === categoryId) return null
+    // Odaya özgü defter rafta yer tutmaz: yalnız kategorisi (kitaplığa alınınca geçerli) değişir
+    if (current.roomOnly) {
+      await db.shelfBook.update({ where: { id }, data: { categoryId } })
+      return { category_id: categoryId, shelf: current.shelf, position: current.position }
+    }
     const slot = await nextSlot(db, categoryId)
     await db.shelfBook.update({ where: { id }, data: { categoryId, ...slot } })
     return { category_id: categoryId, ...slot }
@@ -197,7 +261,7 @@ export function registerLibraryRoutes(app, prisma) {
 
   // Her kategoride kaç defter var: { [id]: sayı }
   app.get(`${R}/categories/counts`, wrap(async (req, res) => {
-    const rows = await prisma.shelfBook.groupBy({ by: ['categoryId'], _count: { _all: true } })
+    const rows = await prisma.shelfBook.groupBy({ by: ['categoryId'], where: { roomOnly: false }, _count: { _all: true } })
     res.json(Object.fromEntries(rows.map((r) => [r.categoryId, r._count._all])))
   }))
 
@@ -241,8 +305,10 @@ export function registerLibraryRoutes(app, prisma) {
     if (id === null || id === GENERAL_CATEGORY_ID) return res.json({ ok: true })
     await prisma.$transaction(async (tx) => {
       await ensureGeneral(tx)
+      // Odaya özgü defterler rafta durmaz: yalnız kategorileri Genel olur
+      await tx.shelfBook.updateMany({ where: { categoryId: id, roomOnly: true }, data: { categoryId: GENERAL_CATEGORY_ID } })
       const books = await tx.shelfBook.findMany({
-        where: { categoryId: id },
+        where: { categoryId: id, roomOnly: false },
         orderBy: [{ shelf: 'asc' }, { position: 'asc' }, { id: 'asc' }],
         select: { id: true },
       })
@@ -262,8 +328,11 @@ export function registerLibraryRoutes(app, prisma) {
   }))
 
   // ─── Defterler ──────────────────────────────────────────────────────────────
+  // Kitaplığın defterleri; ?scope=all odaya özgü defterleri de getirir (oyun: duvardaki tile'lar
+  // ve kartlar kapaklarını, adlarını aynı listeden okur)
   app.get(`${R}/books`, wrap(async (req, res) => {
     const rows = await prisma.shelfBook.findMany({
+      where: req.query.scope === 'all' ? undefined : { roomOnly: false },
       orderBy: [{ shelf: 'asc' }, { position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     })
     res.json(rows.map(bookOut))
@@ -291,6 +360,7 @@ export function registerLibraryRoutes(app, prisma) {
   }))
 
   // Yeni defter, kategorisinin raflarında ilk boş yere konur. Kategori bu arada silinmişse Genel'e.
+  // Odaya özgü defter rafta yer tutmaz (kitaplığa alınırsa o an yer bulunur).
   app.post(`${R}/books`, wrap(async (req, res) => {
     const parsed = parseSettings(req.body, { create: true })
     if (parsed.error) return res.status(400).json({ error: parsed.error })
@@ -298,7 +368,7 @@ export function registerLibraryRoutes(app, prisma) {
     const row = await prisma.$transaction(async (tx) => {
       await ensureGeneral(tx)
       const categoryId = await existingCategory(tx, category)
-      const slot = await nextSlot(tx, categoryId)
+      const slot = data.roomOnly ? { shelf: 0, position: 0 } : await nextSlot(tx, categoryId)
       return tx.shelfBook.create({ data: { ...data, pageCount: FIRST_PAGE_COUNT, categoryId, ...slot } })
     })
     res.json({ id: row.id })
@@ -321,7 +391,8 @@ export function registerLibraryRoutes(app, prisma) {
         where: { id },
         data: { title, color, binding: binding ?? book.binding, paper: keepPaper },
       })
-      await setBookCategory(tx, id, category)
+      if (parsed.promote && book.roomOnly) await promoteBook(tx, id, category)
+      else await setBookCategory(tx, id, category)
     })
     res.json(bookOut(await prisma.shelfBook.findUnique({ where: { id } })))
   }))
@@ -342,18 +413,33 @@ export function registerLibraryRoutes(app, prisma) {
     res.json({ ok: true })
   }))
 
+  // Odaya özgü defter kitaplığa alınır (düzenleme formu "Kitaplığa ekle" kipinde, PATCH in_library
+  // true): kategorisinin raflarında ilk boş yere konur
+  async function promoteBook(db, id, category) {
+    await ensureGeneral(db)
+    const categoryId = await existingCategory(db, category)
+    const slot = await nextSlot(db, categoryId)
+    await db.shelfBook.update({ where: { id }, data: { roomOnly: false, categoryId, ...slot } })
+  }
+
+  // Defteri duvardan kaldırmadan önce: kaç tile / kart ona bakıyor ve içinde yazı var mı (odaya
+  // özgü defter son tile'ıyla silinir; boş değilse istemci önce sorar)
+  app.get(`${R}/books/:id/references`, wrap(async (req, res) => {
+    const id = int(req.params.id)
+    if (id === null) return res.status(400).json({ error: 'Geçersiz defter' })
+    const [refs, notes, drawings] = await Promise.all([
+      libReferences(prisma),
+      prisma.shelfNote.count({ where: { bookId: id, NOT: { content: '' } } }),
+      prisma.shelfDrawing.count({ where: { bookId: id } }),
+    ])
+    res.json({ references: refs.get(id) ?? 0, written: notes + drawings > 0 })
+  }))
+
   // Defter, içindeki bütün notlarla birlikte silinir
   app.delete(`${R}/books/:id`, wrap(async (req, res) => {
     const id = int(req.params.id)
     if (id === null) return res.status(400).json({ error: 'Geçersiz defter' })
-    await prisma.$transaction([
-      prisma.shelfNote.deleteMany({ where: { bookId: id } }),
-      prisma.shelfPageTitle.deleteMany({ where: { bookId: id } }),
-      prisma.shelfFavorite.deleteMany({ where: { bookId: id } }),
-      prisma.shelfDrawing.deleteMany({ where: { bookId: id } }),
-      prisma.shelfHabit.deleteMany({ where: { bookId: id } }),
-      prisma.shelfBook.deleteMany({ where: { id } }),
-    ])
+    await deleteBooks(prisma, [id])
     res.json({ ok: true })
   }))
 
@@ -717,7 +803,7 @@ export function registerLibraryRoutes(app, prisma) {
     const rows = await prisma.shelfFavorite.findMany({ orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] })
     const bookIds = [...new Set(rows.map((f) => f.bookId))]
     const [books, titles, notes] = await Promise.all([
-      prisma.shelfBook.findMany({ where: { id: { in: bookIds } }, select: { id: true, title: true, color: true } }),
+      prisma.shelfBook.findMany({ where: { id: { in: bookIds }, roomOnly: false }, select: { id: true, title: true, color: true } }),
       prisma.shelfPageTitle.findMany({ where: { bookId: { in: bookIds } } }),
       prisma.shelfNote.findMany({
         where: { bookId: { in: bookIds }, NOT: { content: '' } },

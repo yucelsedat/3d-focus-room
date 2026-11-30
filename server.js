@@ -17,7 +17,7 @@ import * as Quota from './server/quotaLedger.js';
 // Aşama 2: tüm claude spawn argv/env'leri tek kaynaktan (server/sessions/spawnProfiles.js).
 import * as Spawn from './server/sessions/spawnProfiles.js';
 import { cliModel, VERIFY_MODEL, PARTIAL_STREAM_TILES } from './server/sessions/spawnProfiles.js';
-import { registerLibraryRoutes } from './server/library.js';
+import { libIdsIn, registerLibraryRoutes, sweepRoomBooks } from './server/library.js';
 import * as maGit from './server/maGit.js';
 import * as RoomEnv from './server/roomEnv.js';
 import * as Rounds from './server/maRounds.js';
@@ -517,10 +517,12 @@ app.delete('/api/rooms/:id', async (req, res) => {
   if (cascade) {
     const allIds = await collectDescendants(id);
     const allMediaIds = [];
+    const libIds = [];
     for (const roomId of allIds) {
       const mediaItems = await prisma.media.findMany({ where: { roomId } });
       for (const m of mediaItems) {
         allMediaIds.push(m.id);
+        libIds.push(...libIdsIn(m.content));
         if (m.url && m.url.startsWith('/uploads/')) {
           const fp = path.join(__dirname, 'public', m.url);
           if (fs.existsSync(fp)) fs.unlinkSync(fp);
@@ -532,7 +534,8 @@ app.delete('/api/rooms/:id', async (req, res) => {
     await cleanupSyncGroups();   // silinen odalardaki senkron üyeler → tek kalan grupları çöz
     for (const roomId of allIds) removeRoomDiskArtifacts(roomId);
     if (allIds.includes(activeRoomId)) activeRoomId = 'default';
-    return res.json({ ok: true, deletedIds: allIds });
+    const releasedBooks = await releaseRoomBooks(libIds);   // silinen odaların odaya özgü defterleri
+    return res.json({ ok: true, deletedIds: allIds, releasedBooks });
   }
 
   // Delete uploaded files for this room's media
@@ -551,7 +554,8 @@ app.delete('/api/rooms/:id', async (req, res) => {
   removeRoomDiskArtifacts(id);
 
   if (activeRoomId === id) activeRoomId = 'default';
-  res.json({ ok: true, deletedIds: [id] });
+  const releasedBooks = await releaseRoomBooks(mediaItems.flatMap(m => libIdsIn(m.content)));
+  res.json({ ok: true, deletedIds: [id], releasedBooks });
 });
 
 app.get('/api/rooms/:id/details', async (req, res) => {
@@ -1701,6 +1705,9 @@ app.delete('/api/media/:id', async (req, res) => {
 
   await prisma.media.delete({ where: { id } });
 
+  // Odaya özgü defter: ona bakan son tile (ya da kart) duvardan kalktıysa içindekilerle silinir
+  const releasedBooks = await releaseRoomBooks(libIdsIn(item.content));
+
   // Kalan kardeşleri güncel syncCount'la döndür (tek kalan üyenin bağı çözülür).
   let siblings = [];
   if (item.syncGroupId) {
@@ -1708,7 +1715,7 @@ app.delete('/api/media/:id', async (req, res) => {
     const rows = await prisma.media.findMany({ where: { OR: [{ syncGroupId: item.syncGroupId }, { id: { in: cleared } }] } });
     siblings = await serializeWithSync(rows);
   }
-  res.json({ success: true, siblings });
+  res.json({ success: true, siblings, releasedBooks });
 });
 
 // YouTube oEmbed meta proxy (title + thumbnail — avoids browser CORS)
@@ -5978,8 +5985,25 @@ process.on('SIGINT',  () => { shutdownDevServers(); process.exit(0); });
 process.on('SIGTERM', () => { shutdownDevServers(); process.exit(0); });
 process.on('exit', shutdownDevServers);
 
+// Odaya özgü defterler (server/library.js): referansı kalmayan silinir. Tile / oda silinince
+// hemen (releaseRoomBooks); ayrıca açılışta ve 10 dakikada bir süpürme — sunucu kapalıyken ya da
+// başka yoldan (canvas kartı, timeline) kopan referansları yakalar. Süpürme son 10 dakikada
+// oluşturulan defterlere dokunmaz: defter oluşturulup tile'ı henüz eklenmemiş olabilir.
+async function releaseRoomBooks(ids) {
+  try { return await sweepRoomBooks(prisma, { ids }); }
+  catch (err) { console.error('[library] odaya özgü defter temizliği:', err.message); return []; }
+}
+const ROOM_BOOK_GRACE_MS = 10 * 60_000;
+function sweepOrphanRoomBooks() {
+  sweepRoomBooks(prisma, { minAgeMs: ROOM_BOOK_GRACE_MS })
+    .then(ids => { if (ids.length) console.log(`[library] sahipsiz ${ids.length} oda defteri silindi:`, ids.join(', ')); })
+    .catch(err => { if (!/no such (table|column)/i.test(String(err?.message))) console.error('[library] oda defteri süpürme:', err.message); });
+}
+
 // ─── Start ────────────────────────────────────────────────────────────────────
 await bootMigrate();
+sweepOrphanRoomBooks();
+setInterval(sweepOrphanRoomBooks, ROOM_BOOK_GRACE_MS).unref();
 app.listen(port, () => {
   console.log(`Backend server running at http://localhost:${port}`);
 });

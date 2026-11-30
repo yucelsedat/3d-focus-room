@@ -134,7 +134,7 @@ model ShelfCategory {
   createdAt DateTime @default(now())
 }
 
-// Rafta duran defter. kind: agenda | notes | pdf; binding: band | spiral | file;
+// Rafta duran defter (roomOnly ise odadaki tile'ında). kind: agenda | notes | pdf; binding: band | spiral | file;
 // paper: ruled | oxford | plain | grid | dot | a4 | letter. shelf/position: kategorisinin
 // raflarındaki yeri (0 en üst raf, soldan sağa).
 model ShelfBook {
@@ -153,6 +153,9 @@ model ShelfBook {
   categoryId  Int      @default(1)
   shelf       Int      @default(0)
   position    Int      @default(0)
+  // Odaya özgü defter (defter tile'ından "kitaplığa ekle" kapalıyken oluşturulan): kitaplıkta
+  // görünmez, rafta yer tutmaz; ona bakan son tile duvardan kaldırılınca silinir.
+  roomOnly    Boolean  @default(false)
   createdAt   DateTime @default(now())
 
   @@index([categoryId, shelf, position])
