@@ -173,7 +173,7 @@ for (const name of Object.keys(LEGACY)) {
   })
 }
 // Aşama 2'den SONRA eklenen profiller (eski inline karşılığı yok; kendi testleri var).
-const ADDED_AFTER = ['roomenv-propose']   // scripts/verify-roomenv.mjs
+const ADDED_AFTER = ['roomenv-propose', 'round-plan']   // scripts/verify-roomenv.mjs, scripts/verify-rounds.mjs
 test('oneShot: tüm eski profiller kapsanıyor, fazlası yalnız bilinen eklemeler', () => {
   assert.deepEqual(Object.keys(S.ONESHOT).filter(k => !ADDED_AFTER.includes(k)).sort(), Object.keys(LEGACY).sort())
 })

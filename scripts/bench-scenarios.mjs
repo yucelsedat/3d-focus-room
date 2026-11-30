@@ -96,6 +96,60 @@ export const SCENARIOS = {
     chatPromptsFrom: 'roomsession-chat-idlegap',
     note: 'roomsession sohbet — 3 küçük tur, boşluksuz; VS Code kolu ile birebir aynı',
   },
+  // ── Aşama 11 (DEGISIKLIK-TURU-PLAN.md): hazır projeye değişiklik ──────────────
+  // Proje klasörü bench/fixtures/change-seed ile tohumlanır (Pomodoro sayacı, 5 test,
+  // formatTime'da bilinçli sınır hatası). Her mesaj kullanıcı dilinde; deterministik
+  // kontrol için gereken asgari sözleşme (id, fonksiyon adı) mesajın içinde.
+  // Kalite: checkChange (bench.mjs) — değişiklik kriterleri + npm test (regresyon).
+  // Aşama 4'te aynı `changes` metinleri değişiklik turu koluna verilir.
+  'change-text': {
+    tileType: 'roomsession', seed: 'change-seed', gapSec: 0,
+    changes: ['text'],
+    note: 'roomsession sohbet — hazır projede küçük metin/stil değişikliği',
+  },
+  'change-button': {
+    tileType: 'roomsession', seed: 'change-seed', gapSec: 0,
+    changes: ['button'],
+    note: 'roomsession sohbet — hazır projede davranışlı yeni buton + test',
+  },
+  'change-bugfix': {
+    tileType: 'roomsession', seed: 'change-seed', gapSec: 0,
+    changes: ['bugfix'],
+    note: 'roomsession sohbet — kullanıcı diliyle bildirilen hata',
+  },
+  'change-feature': {
+    tileType: 'roomsession', seed: 'change-seed', gapSec: 0,
+    changes: ['feature'],
+    note: 'roomsession sohbet — orta boy özellik (localStorage geçmişi + sayaç)',
+  },
+  // Ekip ölçekli değişiklik (Aşama 2): çok parçalı istek → kapı "team" → artımlı planlayıcı.
+  'change-settings': {
+    tileType: 'roomsession', seed: 'change-seed', gapSec: 0,
+    changes: ['settings'],
+    note: 'roomsession sohbet — çok parçalı istek (ayarlar + mola modu + kalıcılık + test)',
+  },
+  'change-seq3': {
+    tileType: 'roomsession', seed: 'change-seed', gapSec: 0,
+    changes: ['text', 'button', 'bugfix'],
+    note: 'roomsession sohbet — 3 küçük değişiklik aynı oturumda arka arkaya',
+  },
+}
+
+// Değişiklik istekleri — change-* senaryolarının mesajları ve kontrol anahtarları.
+export const CHANGE_REQUESTS = {
+  text: "Başlıkta 'Pomodoro' yerine 'Odak Sayacı' yazsın ve sayfanın ana rengi #2f6f4f olsun.",
+  button: "Sayaca '+5 dk' butonu ekle (id'si add5 olsun): tıklayınca kalan süreye 5 dakika eklesin. "
+    + "Mantığı timer.js'e addMinutes(state, minutes) olarak yaz (diğer fonksiyonlar gibi yeni durum döndürsün) ve testini ekle.",
+  bugfix: "Sayaç bazen tuhaf görünüyor: 10:10 olması gereken yerde '10:010' yazıyor. Düzeltir misin?",
+  feature: "Tamamlanan pomodoroları kaydet: süre 0'a inince localStorage'daki 'pomodoro-history' anahtarına "
+    + "(ISO tarih dizgilerinden oluşan bir dizi) bir kayıt eklensin ve sayfanın altında id'si today-count olan alanda "
+    + "bugün tamamlanan pomodoro sayısı görünsün. Saf mantığı history.js'e addSession(history, date) ve "
+    + "countToday(history, now) olarak yaz (addSession yeni dizi döndürsün) ve testlerini ekle.",
+  settings: "Ayarlar ekle. Kullanıcı odak süresini (id'si focus-minutes olan sayı alanı, varsayılan 25) ve mola süresini "
+    + "(id'si break-minutes, varsayılan 5) değiştirebilsin. Ayarlar localStorage'da 'pomodoro-settings' anahtarında saklansın. "
+    + "Odak süresi bitince sayaç kendiliğinden mola moduna geçsin, mola bitince yeniden odak moduna dönsün. "
+    + "Sayfada id'si mode olan alanda o anki mod ('Odak' ya da 'Mola') yazsın. "
+    + "Mod geçiş mantığını timer.js'te nextMode(mode) olarak yaz ('focus' → 'break' → 'focus') ve testlerini ekle.",
 }
 
 // Bir senaryonun sohbet mesajları (chatPromptsFrom: başka senaryonun goal'ü ya da chatPrompts'u).
@@ -103,7 +157,42 @@ export function chatPromptsOf(name) {
   const sc = SCENARIOS[name]
   if (!sc) return null
   if (sc.chatPrompts) return sc.chatPrompts
+  if (sc.changes) return sc.changes.map(k => CHANGE_REQUESTS[k])
   const src = SCENARIOS[sc.chatPromptsFrom]
   if (!src) return null
   return src.chatPrompts || [src.goal]
+}
+
+// ── Değişiklik turu kolu (Aşama 4) ve verify-rounds-e2e için ortak oda ortamı ──
+// İki rollü ekip: arayüz (html/css/app.js) ve mantık (timer.js + testler, 2 görev →
+// "en çok görevli"). Seed (change-seed) bu planla "kurulmuş" sayılır.
+const agentMd = (name, desc, body) => `---\nname: ${name}\ndescription: ${desc}\nmodel: sonnet\n---\n${body}\n`
+export const ROUND_AGENTS = [
+  { name: 'arayuz', content: agentMd('arayuz', 'Pomodoro sayacının arayüzü: index.html, style.css, app.js (DOM)', 'Sen bu küçük web projesinin arayüz geliştiricisisin. Vanilla JS, bağımlılık yok. DOM bağlantıları app.js\'te; mantığı timer.js\'ten içe aktar. Değişiklikleri hedefli Edit\'le yap.') },
+  { name: 'mantik', content: agentMd('mantik', 'Sayaç mantığı ve testleri: timer.js, test/', 'Sen bu projenin mantık geliştiricisisin. timer.js saf ve değişmez (her fonksiyon yeni durum döner); her değişikliğe node:test ile test yaz, npm test yeşil kalsın. Değişiklikleri hedefli Edit\'le yap.') },
+]
+export const ROUND_BASE_PLAN = {
+  stack: ['vanilla-js'],
+  goal: 'index.html, app.js, timer.js ve style.css mevcut; npm test 0 ile çıkıyor.',
+  tasks: [
+    { id: 'MAN-01', agent: 'mantik', text: 'Sayaç mantığı', dependsOn: [], owns: ['timer.js'] },
+    { id: 'MAN-02', agent: 'mantik', text: 'Mantık testleri', dependsOn: ['MAN-01'], owns: ['test/timer.test.js'] },
+    { id: 'ARA-01', agent: 'arayuz', text: 'Arayüz', dependsOn: ['MAN-01'], owns: ['index.html', 'style.css', 'app.js'] },
+  ],
+}
+
+// server.js envManifest() anahtarının aynısı. env: RoomEnv.readEnv(dir).
+export function roundEnvKey(env, createHash) {
+  const modelOf = (c) => (/^model:\s*(\S+)/m.exec(/^---\r?\n([\s\S]*?)\r?\n---/.exec(c || '')?.[1] || '')?.[1] || 'sonnet').replace(/["']/g, '')
+  const team = env.agents.map(a => ({ role: a.name, model: modelOf(a.content), n: env.plan.tasks.filter(t => t.agent === a.name).length })).filter(t => t.n)
+  return createHash('sha1').update(JSON.stringify({ g: env.plan.goal, t: env.plan.tasks, a: team.map(t => [t.role, t.model]) })).digest('hex').slice(0, 16)
+}
+
+// Temel koşuyu "bitmiş" say: sunucunun yazacağı biçimde recall (tile içeriği ayrıca planKey ister).
+export function fakeBaseRecall(mediaId) {
+  return {
+    mediaId: String(mediaId), goal: ROUND_BASE_PLAN.goal, iteration: 3, maxIterations: 6, status: 'met',
+    lastCheck: { met: true, reason: 'seed: temel koşu', remaining: [] }, history: [], usage: { output: 1 },
+    tasks: ROUND_BASE_PLAN.tasks.map(t => ({ id: t.id, role: t.agent, task: t.text, status: 'done' })),
+  }
 }

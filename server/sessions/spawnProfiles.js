@@ -201,6 +201,25 @@ export const ONESHOT = {
     ],
   },
 
+  // Değişiklik turu planlayıcısı (DEGISIKLIK-TURU-PLAN.md Aşama 2): istek + proje özeti →
+  // mevcut ekibe artımlı görev planı (JSON). Önericiyle aynı yapı: araçsız, izole, tek tur.
+  'round-plan': {
+    usageType: 'round-plan',
+    env: TTL_5M,
+    build: ({ model, systemPrompt, prompt }, ctx) => [
+      ...PRINT_STREAM, '--max-turns', '2',
+      '--model', cliModel(model || 'sonnet'),
+      '--tools', '',
+      STABLE_PREFIX,
+      NO_PERSIST,
+      ...ctx.mcpArgs('architect'),
+      '--append-system-prompt', systemPrompt,
+      ...ISOLATE_FULL, ...effortArgs('medium'),
+      SKIP_PERMS,
+      prompt,
+    ],
+  },
+
   // Blueprint spec üretimi (reconstruct vb. skill).
   'bluprint-build': {
     usageType: 'bluprint-build',

@@ -1,0 +1,67 @@
+{
+  "scenario": "change-button",
+  "roomEnv": {
+    "mcp": [],
+    "skills": [],
+    "claudeMdBytes": 65
+  },
+  "label": "a11-rs-r1",
+  "note": "roomsession sohbet — hazır projede davranışlı yeni buton + test",
+  "startedAt": "2026-11-29T20:15:41.154Z",
+  "finishedAt": "2026-11-29T20:16:13.662Z",
+  "durationSec": 33,
+  "mediaId": 1795983341160,
+  "error": null,
+  "tileModel": null,
+  "functional": {
+    "ok": true,
+    "checks": {
+      "btnHtml": true,
+      "btnWired": true,
+      "btnLogic": true,
+      "btnTest": true,
+      "seedTestsIntact": true,
+      "npmTest": true
+    }
+  },
+  "changedFiles": [
+    "app.js             |  7 ++++++-",
+    "index.html         |  1 +",
+    "test/timer.test.js | 13 ++++++++++++-",
+    "timer.js           |  5 +++++"
+  ],
+  "verifyFalsePositive": null,
+  "usageDelta": {
+    "roomsession": {
+      "calls": 1,
+      "input": 10,
+      "cacheWrite": 7585,
+      "cacheRead": 70473,
+      "output": 2232,
+      "processedTotal": 80300,
+      "quotaPoints": 0.007815,
+      "turns": 5,
+      "coldTurns": 1,
+      "cw1h": 7585,
+      "cw5m": 0,
+      "thinking": 259,
+      "toolResultChars": 5474
+    }
+  },
+  "totals": {
+    "calls": 1,
+    "input": 10,
+    "cacheWrite": 7585,
+    "cacheRead": 70473,
+    "output": 2232,
+    "processedTotal": 80300,
+    "quotaPoints": 0.007815,
+    "turns": 5,
+    "coldTurns": 1,
+    "cw1h": 7585,
+    "cw5m": 0,
+    "thinking": 259,
+    "toolResultChars": 5474
+  },
+  "recall": null
+}

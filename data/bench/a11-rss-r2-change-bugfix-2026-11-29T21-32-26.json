@@ -1,0 +1,63 @@
+{
+  "scenario": "change-bugfix",
+  "roomEnv": {
+    "mcp": [],
+    "skills": [],
+    "claudeMdBytes": 65
+  },
+  "label": "a11-rss-r2",
+  "arm": "chat",
+  "rounds": null,
+  "note": "roomsession sohbet — kullanıcı diliyle bildirilen hata",
+  "startedAt": "2026-11-29T21:32:26.593Z",
+  "finishedAt": "2026-11-29T21:32:35.724Z",
+  "durationSec": 9,
+  "mediaId": 1795987946600,
+  "error": null,
+  "tileModel": "sonnet",
+  "functional": {
+    "ok": true,
+    "checks": {
+      "bugFixed": true,
+      "seedTestsIntact": true,
+      "npmTest": true
+    }
+  },
+  "changedFiles": [
+    "timer.js | 2 +-"
+  ],
+  "verifyFalsePositive": null,
+  "usageDelta": {
+    "roomsession": {
+      "calls": 1,
+      "input": 8,
+      "cacheWrite": 4027,
+      "cacheRead": 50064,
+      "output": 756,
+      "processedTotal": 54855,
+      "quotaPoints": 0.002007,
+      "turns": 4,
+      "coldTurns": 1,
+      "cw1h": 4027,
+      "cw5m": 0,
+      "thinking": 0,
+      "toolResultChars": 292
+    }
+  },
+  "totals": {
+    "calls": 1,
+    "input": 8,
+    "cacheWrite": 4027,
+    "cacheRead": 50064,
+    "output": 756,
+    "processedTotal": 54855,
+    "quotaPoints": 0.002007,
+    "turns": 4,
+    "coldTurns": 1,
+    "cw1h": 4027,
+    "cw5m": 0,
+    "thinking": 0,
+    "toolResultChars": 292
+  },
+  "recall": null
+}

@@ -1,0 +1,148 @@
+{
+  "scenario": "change-feature",
+  "roomEnv": {
+    "mcp": [],
+    "skills": [],
+    "claudeMdBytes": 65
+  },
+  "label": "a11-cr-r3",
+  "arm": "round",
+  "rounds": [
+    {
+      "n": 1,
+      "change": "feature",
+      "scale": "direct",
+      "roles": [
+        "mantik"
+      ],
+      "tasks": 1,
+      "planQuota": null,
+      "status": "met",
+      "iterations": 2,
+      "quota": 0.004079,
+      "adhoc": 0,
+      "review": false
+    }
+  ],
+  "note": "roomsession sohbet — orta boy özellik (localStorage geçmişi + sayaç)",
+  "startedAt": "2026-11-29T21:42:34.568Z",
+  "finishedAt": "2026-11-29T21:43:00.862Z",
+  "durationSec": 26,
+  "mediaId": 1795988554581,
+  "error": null,
+  "tileModel": null,
+  "functional": {
+    "ok": true,
+    "checks": {
+      "featHtml": true,
+      "featStorage": true,
+      "featLogic": true,
+      "featTest": true,
+      "seedTestsIntact": true,
+      "npmTest": true
+    }
+  },
+  "changedFiles": [
+    "app.js                   | 20 ++++++++++++++++++++",
+    "history.js               | 21 +++++++++++++++++++++",
+    "index.html               |  1 +",
+    "test/history.test.js     | 22 ++++++++++++++++++++++"
+  ],
+  "verifyFalsePositive": false,
+  "usageDelta": {
+    "multiagent": {
+      "calls": 1,
+      "input": 8,
+      "cacheWrite": 6708,
+      "cacheRead": 35074,
+      "output": 1941,
+      "processedTotal": 43731,
+      "quotaPoints": 0.003997,
+      "turns": 4,
+      "coldTurns": 1,
+      "cw1h": 0,
+      "cw5m": 6708,
+      "thinking": 109,
+      "toolResultChars": 3530
+    },
+    "verify": {
+      "calls": 1,
+      "input": 4,
+      "cacheWrite": 4908,
+      "cacheRead": 14939,
+      "output": 683,
+      "processedTotal": 20534,
+      "quotaPoints": 0.000082,
+      "turns": 3,
+      "coldTurns": 1,
+      "cw1h": 0,
+      "cw5m": 4908,
+      "thinking": 185,
+      "toolResultChars": 3915
+    }
+  },
+  "totals": {
+    "calls": 2,
+    "input": 12,
+    "cacheWrite": 11616,
+    "cacheRead": 50013,
+    "output": 2624,
+    "processedTotal": 64265,
+    "quotaPoints": 0.004079,
+    "turns": 7,
+    "coldTurns": 2,
+    "cw1h": 0,
+    "cw5m": 11616,
+    "thinking": 294,
+    "toolResultChars": 7445
+  },
+  "recall": {
+    "iteration": 2,
+    "maxIterations": 4,
+    "status": "met",
+    "respawns": 0,
+    "usage": {
+      "calls": 2,
+      "input": 12,
+      "cacheWrite": 11616,
+      "cacheRead": 50013,
+      "output": 2624,
+      "processedTotal": 64265,
+      "quotaPoints": 0.004079,
+      "cw1h": 0,
+      "cw5m": 11616,
+      "thinking": 294,
+      "turns": 7,
+      "coldTurns": 2,
+      "toolResultChars": 7445,
+      "quotaByFamily": {
+        "sonnet": 0.003997,
+        "haiku5": 0.000082
+      }
+    },
+    "epochMode": null,
+    "history": [
+      {
+        "iter": 1,
+        "met": false,
+        "remaining": 0
+      },
+      {
+        "iter": 2,
+        "met": true,
+        "remaining": 0
+      }
+    ],
+    "maxParallel": 2,
+    "tasks": [
+      {
+        "id": "R1-01",
+        "role": "mantik",
+        "iter": 1,
+        "deps": [],
+        "merge": null,
+        "conflicts": 0
+      }
+    ]
+  }
+}

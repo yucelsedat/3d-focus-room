@@ -1,0 +1,10 @@
+{
+  "name": "pomodoro",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Tek sayfalık Pomodoro sayacı (bağımlılıksız; index.html'i tarayıcıda aç)",
+  "scripts": {
+    "test": "node --test"
+  }
+}

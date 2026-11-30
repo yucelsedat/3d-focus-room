@@ -207,3 +207,25 @@ export function diffSince(dir, base, maxPatchBytes) {
   // ENOBUFS → patch tavanı aştı: yalnız stat ver, reviewer dosyaları kendisi açar.
   return { stat, patch: '', truncated: true }
 }
+
+// Değişiklik turu "Geri al" (DEGISIKLIK-TURU-PLAN.md Aşama 3): izlenen dosyaları `to`
+// commit'indeki hâline getirip YENİ bir commit olarak kaydeder — geçmiş silinmez, geri alma
+// da geri alınabilir. `git revert` kullanılmaz: ekip turunun merge commit'leri aralıkla
+// revert edilemez (-m ister). Ignore'daki dosyalar (node_modules, .recall, .focusroom) kalır.
+// Önkoşul çağıranda: çalışma ağacı temiz ve HEAD beklenen commit. Döner: { ok, commit, error }.
+export function isClean(dir) {
+  const r = tryGit(dir, ['status', '--porcelain'])
+  return r.ok && !r.out
+}
+
+export function restoreTree(dir, to, message) {
+  const r = tryGit(dir, ['read-tree', '-u', '--reset', to])
+  if (!r.ok) {
+    tryGit(dir, ['read-tree', '-u', '--reset', 'HEAD'])
+    return { ok: false, error: r.out.slice(0, 300) }
+  }
+  if (!tryGit(dir, ['status', '--porcelain']).out) return { ok: true, commit: head(dir), unchanged: true }
+  const c = tryGit(dir, ['commit', '-q', '-m', message])
+  if (!c.ok) return { ok: false, error: c.out.slice(0, 300) }
+  return { ok: true, commit: head(dir) }
+}

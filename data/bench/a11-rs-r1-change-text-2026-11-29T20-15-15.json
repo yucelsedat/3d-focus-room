@@ -1,0 +1,64 @@
+{
+  "scenario": "change-text",
+  "roomEnv": {
+    "mcp": [],
+    "skills": [],
+    "claudeMdBytes": 65
+  },
+  "label": "a11-rs-r1",
+  "note": "roomsession sohbet — hazır projede küçük metin/stil değişikliği",
+  "startedAt": "2026-11-29T20:15:15.678Z",
+  "finishedAt": "2026-11-29T20:15:33.186Z",
+  "durationSec": 18,
+  "mediaId": 1795983315705,
+  "error": null,
+  "tileModel": null,
+  "functional": {
+    "ok": true,
+    "checks": {
+      "textTitle": true,
+      "textAccent": true,
+      "seedTestsIntact": true,
+      "npmTest": true
+    }
+  },
+  "changedFiles": [
+    "app.js     | 2 +-",
+    "index.html | 4 ++--",
+    "style.css  | 2 +-"
+  ],
+  "verifyFalsePositive": null,
+  "usageDelta": {
+    "roomsession": {
+      "calls": 1,
+      "input": 8,
+      "cacheWrite": 6278,
+      "cacheRead": 50279,
+      "output": 1017,
+      "processedTotal": 57582,
+      "quotaPoints": 0.004596,
+      "turns": 4,
+      "coldTurns": 1,
+      "cw1h": 6278,
+      "cw5m": 0,
+      "thinking": 76,
+      "toolResultChars": 2279
+    }
+  },
+  "totals": {
+    "calls": 1,
+    "input": 8,
+    "cacheWrite": 6278,
+    "cacheRead": 50279,
+    "output": 1017,
+    "processedTotal": 57582,
+    "quotaPoints": 0.004596,
+    "turns": 4,
+    "coldTurns": 1,
+    "cw1h": 6278,
+    "cw5m": 0,
+    "thinking": 76,
+    "toolResultChars": 2279
+  },
+  "recall": null
+}

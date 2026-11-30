@@ -151,7 +151,7 @@ export function EditModal() {
     { id: 'roomenv',     kind: 'agents', label: '🧰 Agent Setups', size: [ROOMENV_W, ROOMENV_H] },
     { id: 'session',     kind: 'agents', label: '🤖 Session',     size: [6, 4] },
     { id: 'roomchat',    kind: 'agents', label: '🧠 RoomChat',    size: [6, 4] },
-    { id: 'roomsession', kind: 'agents', label: '🏗 RoomProject', size: [6, 4] },
+    { id: 'roomsession', kind: 'agents', label: '💬 RoomProject', size: [6, 4] },
     { id: 'projectview', kind: 'agents', label: '🖥 ProjectView', size: [3, 1] },
     { id: 'bluprint',    kind: 'agents', label: '📐 Blueprint',   size: [6, 4] },
     { id: 'slide',       kind: 'agents', label: '🎯 Slayt',       size: [8.89, 5] },
@@ -558,9 +558,7 @@ export function EditModal() {
             model: sessionModel,
             effort: sessionEffort,
             permissionMode: sessionPermMode,
-            loop: (loopOn && loopGoal.trim())
-              ? { goal: loopGoal.trim(), trigger: 'manual', subagents: loopSubagents.trim(), maxIterations: Math.max(1, Math.min(50, parseInt(loopMaxIter, 10) || 8)) }
-              : undefined,
+            // LoopFlow yeni tile'da yok (sohbet rolü); eski tile'lar düzenleme kipinde korunur.
           })
         })
         const d = await r.json()
@@ -1411,10 +1409,11 @@ export function EditModal() {
           {/* RoomProject (roomsession) */}
           {activeTab === 'roomsession' && (
             <div style={s.inputGroup}>
-              <p style={{ color: '#34d399', fontSize: '13px', margin: '0 0 6px', fontWeight: 600 }}>🏗 Oda Projesi (RoomProject)</p>
+              <p style={{ color: '#34d399', fontSize: '13px', margin: '0 0 6px', fontWeight: 600 }}>{loopEditMode ? '🔁 Oda Projesi — LoopFlow' : '💬 Oda Projesi sohbeti (RoomProject)'}</p>
               <p style={{ color: '#777', fontSize: '11px', margin: '0 0 12px', lineHeight: 1.5 }}>
-                Bu tile, bu odaya özel <b>izole bir proje klasöründe</b> (room-projects/&lt;oda&gt;/) çalışır.
-                Oda burada kendi web projesini (ör. Next.js) kurabilir, dosya yazıp düzenleyebilir, bağımlılık yükleyebilir.
+                Bu odanın proje klasöründe (room-projects/&lt;oda&gt;/) çalışan <b>sohbet</b>: projeye soru sor, dosya/klasör yükle,
+                plan modunda tartış ya da küçük bir şeyi elle düzelt. Planlı geliştirme ve değişiklik turları
+                (ekip, bağımsız doğrulama, <b>Geri al</b>) için <b>🧰 Agent Setups</b>'ı kullan — ölçümde aynı işi daha ucuza yapıyor.
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <div>
@@ -1445,8 +1444,9 @@ export function EditModal() {
                   </select>
                 </div>
 
-                {/* LoopFlow — otonom loop + Recall */}
-                <div style={{ borderTop: '1px solid #2a2a3e', paddingTop: '10px', marginTop: '2px' }}>
+                {/* LoopFlow — yalnız döngüsü olan eski tile'ları düzenlerken. Yeni tile'da yok:
+                    otonom geliştirme Agent Setups değişiklik turlarında (bench/ASAMA11.md). */}
+                {loopEditMode && <div style={{ borderTop: '1px solid #2a2a3e', paddingTop: '10px', marginTop: '2px' }}>
                   <button
                     onClick={() => setLoopOn(v => !v)}
                     style={{
@@ -1493,7 +1493,7 @@ export function EditModal() {
                       </div>
                     </div>
                   )}
-                </div>
+                </div>}
               </div>
             </div>
           )}
@@ -1505,7 +1505,7 @@ export function EditModal() {
               <p style={{ color: '#777', fontSize: '11px', margin: 0, lineHeight: 1.5 }}>
                 Bu odanın proje klasörünü (room-projects/&lt;oda&gt;/) otomatik <b>algılar</b> (Vite / Next.js / statik index.html),
                 gerekiyorsa bağımlılıkları kurar ve bir <b>dev server</b> başlatır. Duvara kompakt bir <b>link kartı</b> gelir:
-                durum + localhost linki + <b>yeni sekmede aç</b> butonu. Önce <b>RoomProject</b> ile bu odada bir web
+                durum + localhost linki + <b>yeni sekmede aç</b> butonu. Önce <b>🧰 Agent Setups</b> (ya da RoomProject) ile bu odada bir web
                 projesi geliştirmiş olman gerekir. Ekstra girdi yok — tile'ı oluştur, arka planda başlar.
               </p>
             </div>
@@ -1545,7 +1545,7 @@ export function EditModal() {
               <p style={{ color: '#777', fontSize: '11px', margin: '0 0 12px', lineHeight: 1.5 }}>
                 Bu tile, odanın <b>proje klasörünü</b> (room-projects/&lt;oda&gt;/) seçtiğin <b>analiz skill'iyle</b> tarar ve
                 projeyi (veya tek bir özelliği) başka bir Claude projesinde sıfırdan kurmaya yetecek <b>tek-dosya kurulum kiti</b> üretir.
-                Çıktıyı başka projeye verip tarif etmeden yeniden kurabilirsin. Önce RoomProject ile bir proje geliştir.
+                Çıktıyı başka projeye verip tarif etmeden yeniden kurabilirsin. Önce Agent Setups (ya da RoomProject) ile bir proje geliştir.
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <div>
