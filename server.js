@@ -502,6 +502,7 @@ function stopRoomBackgroundWork(mediaIds) {
       sessionPool.evict(`${prefix}:${key}`);
     }
     sessionPool.evictPrefix(`multiagent:${key}:`);   // rol bazlı oturum ailesi
+    sessionPool.evictPrefix(`multiagent:${key}~warm:`);   // değişiklik turu sıcak oturumları
   }
 }
 
@@ -1687,6 +1688,7 @@ app.delete('/api/media/:id', async (req, res) => {
     if (loop) { try { loop.abort(); } catch {} loopPool.delete(key); }
     sessionPool.evict(`roomsession:${key}`);
     sessionPool.evictPrefix(`multiagent:${key}:`);
+    sessionPool.evictPrefix(`multiagent:${key}~warm:`);
     if (item.type === 'multiagent' || item.type === 'roomenv') maGit.dropMediaWorktrees(roomProjectDir(item.roomId), maWorktreeRoot(item.roomId), key);
   }
 
@@ -2554,8 +2556,9 @@ function userLine(text) {
 }
 
 class PersistentSession {
-  constructor(key, { settings, cwd, sys, maxTurns, tools, maxBudgetUsd }) {
+  constructor(key, { settings, cwd, sys, maxTurns, tools, maxBudgetUsd, ttl }) {
     this.key = key
+    this.ttl = ttl || null                   // oturuma özel cache TTL ('default'|'1h'|'5m'); yoksa tile varsayılanı
     this.settings = { ...settings }          // { sessionId, model, effort, permissionMode }
     this.cwd = cwd || process.cwd()
     this.sys = sys || null                   // sabit append-system-prompt (variant'lar için)
@@ -2608,7 +2611,7 @@ class PersistentSession {
     const { args: a, env: envOverrides } = Spawn.persistent({
       tile, settings: this.settings, sys: this.sys, maxTurns: this.maxTurns,
       tools: this.tools, maxBudgetUsd: this.maxBudgetUsd, sessionId: this.sessionId,
-      loopTtl: process.env.FOCUS_ROOM_LOOP_TTL,   // Aşama 3 TTL A/B deney anahtarı (yoksa 5m)
+      loopTtl: process.env.FOCUS_ROOM_LOOP_TTL || this.ttl,   // Aşama 3 TTL A/B deney anahtarı > oturum TTL'i > tile varsayılanı
       roomEnv,
     }, SPAWN_CTX)
 
@@ -4556,6 +4559,14 @@ const MA_MAX_PARALLEL = Math.min(3, Math.max(1, parseInt(process.env.FOCUS_ROOM_
 const MA_REVIEW_PATCH_BYTES = 60_000
 // Görev worktree'leri proje klasörünün DIŞINDA: doğrulayıcı ve aynı odadaki diğer
 // tile'lar kopyaları görmez. room-projects/ zaten gitignore'da.
+// Değişiklik turu deney anahtarları (DEGISIKLIK-TURU-PLAN.md Aşama 4 sonrası A/B):
+//   FOCUS_ROOM_ROUND_WARM=1   direct tur worker'ı turlar arasında sıcak kalır (ayrı anahtar,
+//                             abonelik TTL'i = 1 saat); ROUND_WARM_MAX_TURNS turdan sonra tazelenir
+//   FOCUS_ROOM_ROUND_REVIEW=0 ekip turunda code-review atlanır
+const ROUND_WARM = process.env.FOCUS_ROOM_ROUND_WARM === '1'
+const ROUND_WARM_MAX_TURNS = 4
+const ROUND_REVIEW = process.env.FOCUS_ROOM_ROUND_REVIEW !== '0'
+
 function maWorktreeRoot(roomId) { return path.join(__dirname, 'room-projects', '.worktrees', String(roomId)) }
 
 // Görevlere kararlı, okunur ID ata (ör. BE-01) ve bağımlılık grafiğini kur: eşleştirme
@@ -4721,13 +4732,20 @@ class MultiAgentRunner extends LoopRunner {
     const cwd = opts.cwd || this.dir
     const profile = readAgentProfile(member.agentProfile, this.roomId)
     if (!profile) throw new Error(`Agent profili eksik: ${member.agentProfile}`)
-    const key = `multiagent:${this.mediaId}:${member.role}`
+    // Değişiklik turu (direct) sıcak oturumu: resetMaRun/koşu sonu tahliyesine takılmayan
+    // ayrı anahtar ailesi (multiagent:<id>~warm:<rol>), turdan tura devam eder.
+    const warm = ROUND_WARM && !!manifest.direct && !!manifest.round && !opts.inWorktree
+    const key = warm ? `multiagent:${this.mediaId}~warm:${member.role}` : `multiagent:${this.mediaId}:${member.role}`
+    if (warm) {
+      const w = sessionPool.get(key)
+      if (w && !w.busy && w.turnCount >= ROUND_WARM_MAX_TURNS) sessionPool.evict(key)   // geçmiş şişmesin
+    }
 
     rec.agentTaskInProgress = rec.agentTaskInProgress || {}
     const taskKey = taskId || String(task).slice(0, 80)   // kurtarma görevleri ID'siz olabilir
     const resumeSameTask = rec.agentTaskInProgress[member.role] === taskKey
     if (!resumeSameTask) {
-      sessionPool.evict(key)                    // sıcak süreç varsa geçmişiyle birlikte kapat
+      if (!warm) sessionPool.evict(key)         // sıcak süreç varsa geçmişiyle birlikte kapat
       rec.agentSessions[member.role] = null     // yeni epoch: --resume edilmesin
       rec.agentTaskInProgress[member.role] = taskKey
       writeRecall(this.roomId, this.mediaId, rec)
@@ -4752,6 +4770,7 @@ class MultiAgentRunner extends LoopRunner {
       // daha da kısılır; varsayılan worker seti MA_WORKER_TOOLS.
       tools: member.tools || MA_WORKER_TOOLS,
       maxBudgetUsd: MA_WORKER_BUDGET_USD,
+      ...(warm ? { ttl: 'default' } : {}),
     })
     const respawns0 = sess.respawns   // koşu-başı respawn muhasebesi (faz1 İş 1.4)
     const { sink, done } = makeTurnSink(() => this.clientSink, opts.tag ? { maRole: member.role } : null)
@@ -4792,7 +4811,7 @@ class MultiAgentRunner extends LoopRunner {
     // Epoch kapanışı: görev bitti — süreç ve oturum geçmişi sonraki göreve taşınmaz.
     rec.agentTaskInProgress[member.role] = null
     rec.agentSessions[member.role] = null
-    sessionPool.evict(key)
+    if (!warm) sessionPool.evict(key)
     return turn.summary
   }
 
@@ -4830,7 +4849,7 @@ class MultiAgentRunner extends LoopRunner {
     // Tüm manifest görevleri bittiyse son adım: code-review turu (bir kez, hard-coded).
     // Direct fast-path'te review atlanır (plan.md P0-A: 1 iş turu + 1 verify yeter).
     const pending = rec.tasks.filter(t => t.status === 'pending')
-    if (!pending.length && this.spec.manifest.direct && !rec.reviewDone) rec.reviewDone = true
+    if (!pending.length && (this.spec.manifest.direct || (this.spec.manifest.round && !ROUND_REVIEW)) && !rec.reviewDone) rec.reviewDone = true
     if (!pending.length && !rec.reviewDone && readAgentProfile('code-reviewer', this.roomId)) {
       rec.reviewDone = true
       rec.activeRole = 'code-reviewer'
@@ -5287,10 +5306,11 @@ function envManifest(roomId) {
 
 // Plan değişti → önceki koşunun izleri (recall, worktree'ler, worker oturumları) silinir;
 // yeni plan sıfırdan başlar.
-function resetMaRun(media) {
+function resetMaRun(media, { keepWarm = false } = {}) {
   const key = String(media.id)
   try { fs.rmSync(recallPath(media.roomId, key), { force: true }) } catch {}
   sessionPool.evictPrefix(`multiagent:${key}:`)
+  if (!keepWarm) sessionPool.evictPrefix(`multiagent:${key}~warm:`)   // değişiklik turu sıcak oturumları (Başla'da korunur)
   try { maGit.dropMediaWorktrees(roomProjectDir(media.roomId), maWorktreeRoot(media.roomId), key) } catch {}
 }
 
@@ -5557,7 +5577,7 @@ app.post('/api/multiagent/:mediaId/loop/start', async (req, res) => {
   // Değişiklik turunun İLK başlatılışı: önceki koşunun recall/oturum/worktree'leri temizlenir
   // (özeti tur kaydında). Durdurulup devam ettirilen turda (status ≠ planned) dokunulmaz.
   if (roundNo > 0 && !runner?.running && Rounds.readRounds(dir).rounds.find(r => r.n === roundNo)?.status === 'planned') {
-    resetMaRun(media)
+    resetMaRun(media, { keepWarm: true })
     if (runner) runner.onFinish = null
   }
 

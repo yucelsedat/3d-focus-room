@@ -173,3 +173,39 @@ Eşik geçildi, ama "RoomProject'i kaldır" kararı iki şeye bağlı:
    eski tile'lar çalışmaya devam eder.
 3. Sohbet ihtiyacı devam ediyorsa RoomProject kalkmak yerine "sohbet" rolüne indirilir
    (LoopFlow'u kaldırarak), değişiklikler CR'den yapılır.
+
+---
+
+# Aşama 4b — Ek yükü kapatma deneyleri
+
+Tarih: 2026-11-30 · Ham veri: `data/bench/a11-crx-*` (anahtarlar açık), `a11-crc-*` (kontrol),
+log `data/bench/logs/exp-ab.log`
+
+Aşama 4'te CR'nin RS-S'e göre pahalı kaldığı iki senaryo vardı. Her biri için bir anahtar
+denendi; ikisi de varsayılan olarak kapalı:
+
+- **(a) `FOCUS_ROOM_ROUND_WARM=1`:** direct tur worker'ı turlar arasında sıcak kalır. Ayrı
+  oturum anahtarı kullanılır (`multiagent:<id>~warm:<rol>`), TTL abonelik varsayılanı olan
+  1 saattir, oturum 4 turdan sonra tazelenir.
+- **(b) `FOCUS_ROOM_ROUND_REVIEW=0`:** ekip turunda code-review atlanır.
+
+Düzenek: x kolunda (anahtarlar açık) her senaryo n=3; kontrol kolunda (anahtarlar kapalı)
+n=1 koşu, araya serpiştirildi. Kontrol, Aşama 4'ün 3 CR koşusuyla birleştirilip n=4 alındı.
+
+| Senaryo | Kontrol (n=4) | **x** (n=3) | Δ | x ×RS-S | x ×RS-O | Kalite |
+|---|---|---|---|---|---|---|
+| `change-seq3` (a) | 0.0086 ±0.0008 | **0.0073** ±0.0007 | **−%15** | 1.33 (önce 1.62) | 0.56 | 3/3 |
+| `change-settings` (b) | 0.0133 ±0.0004 | **0.0097** ±0.0001 | **−%27** | 1.34 (önce 1.83) | 0.53 | 3/3 |
+
+- **(a) Sıcak oturum** kazancı **3. turda** belirgin ve tutarlı: bugfix 0.0012–0.0014,
+  kontrolde 0.0021–0.0025. 2. turda (button) dağınık, 1. tur zaten soğuk. Toplam etki −%15,
+  ama kontrolün yayılımı ±%9 olduğu için etki orta güvende. Cache yazmanın büyük kısmı
+  artık Haiku doğrulayıcının 5 dk'lık yazımı (tur başına ~6K). Kotaya etkisi küçük.
+- **(b) İncelemesiz ekip turu** kazancı net ve kararlı: −%27, std 0.0001. Bu boyutta (2 görev, 2 rol)
+  inceleme kaliteye ölçülebilir katkı vermedi: deterministik kontrol 3/3, RS kolları da
+  incelemesiz 18/18 geçmişti.
+- **Kalan fark** (RS-S'in ×1.33–1.34'ü) yapısal: tur başına ayrı doğrulayıcı süreci, ajan
+  profilinin sistem prompt'u ve ekip turunda iki ayrı worker spawn'ı. RoomProject bunların
+  hiçbirini yapmıyor. Karşılığında CR'de tur kaydı, git'te Geri al ve bağımsız doğrulama var.
+
+Ölçüm maliyeti: 8 koşu, ~%0.07 haftalık kota.
