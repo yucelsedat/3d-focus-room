@@ -162,3 +162,37 @@ export function chatPromptsOf(name) {
   if (!src) return null
   return src.chatPrompts || [src.goal]
 }
+
+// ── Değişiklik turu kolu (Aşama 4) ve verify-rounds-e2e için ortak oda ortamı ──
+// İki rollü ekip: arayüz (html/css/app.js) ve mantık (timer.js + testler, 2 görev →
+// "en çok görevli"). Seed (change-seed) bu planla "kurulmuş" sayılır.
+const agentMd = (name, desc, body) => `---\nname: ${name}\ndescription: ${desc}\nmodel: sonnet\n---\n${body}\n`
+export const ROUND_AGENTS = [
+  { name: 'arayuz', content: agentMd('arayuz', 'Pomodoro sayacının arayüzü: index.html, style.css, app.js (DOM)', 'Sen bu küçük web projesinin arayüz geliştiricisisin. Vanilla JS, bağımlılık yok. DOM bağlantıları app.js\'te; mantığı timer.js\'ten içe aktar. Değişiklikleri hedefli Edit\'le yap.') },
+  { name: 'mantik', content: agentMd('mantik', 'Sayaç mantığı ve testleri: timer.js, test/', 'Sen bu projenin mantık geliştiricisisin. timer.js saf ve değişmez (her fonksiyon yeni durum döner); her değişikliğe node:test ile test yaz, npm test yeşil kalsın. Değişiklikleri hedefli Edit\'le yap.') },
+]
+export const ROUND_BASE_PLAN = {
+  stack: ['vanilla-js'],
+  goal: 'index.html, app.js, timer.js ve style.css mevcut; npm test 0 ile çıkıyor.',
+  tasks: [
+    { id: 'MAN-01', agent: 'mantik', text: 'Sayaç mantığı', dependsOn: [], owns: ['timer.js'] },
+    { id: 'MAN-02', agent: 'mantik', text: 'Mantık testleri', dependsOn: ['MAN-01'], owns: ['test/timer.test.js'] },
+    { id: 'ARA-01', agent: 'arayuz', text: 'Arayüz', dependsOn: ['MAN-01'], owns: ['index.html', 'style.css', 'app.js'] },
+  ],
+}
+
+// server.js envManifest() anahtarının aynısı. env: RoomEnv.readEnv(dir).
+export function roundEnvKey(env, createHash) {
+  const modelOf = (c) => (/^model:\s*(\S+)/m.exec(/^---\r?\n([\s\S]*?)\r?\n---/.exec(c || '')?.[1] || '')?.[1] || 'sonnet').replace(/["']/g, '')
+  const team = env.agents.map(a => ({ role: a.name, model: modelOf(a.content), n: env.plan.tasks.filter(t => t.agent === a.name).length })).filter(t => t.n)
+  return createHash('sha1').update(JSON.stringify({ g: env.plan.goal, t: env.plan.tasks, a: team.map(t => [t.role, t.model]) })).digest('hex').slice(0, 16)
+}
+
+// Temel koşuyu "bitmiş" say: sunucunun yazacağı biçimde recall (tile içeriği ayrıca planKey ister).
+export function fakeBaseRecall(mediaId) {
+  return {
+    mediaId: String(mediaId), goal: ROUND_BASE_PLAN.goal, iteration: 3, maxIterations: 6, status: 'met',
+    lastCheck: { met: true, reason: 'seed: temel koşu', remaining: [] }, history: [], usage: { output: 1 },
+    tasks: ROUND_BASE_PLAN.tasks.map(t => ({ id: t.id, role: t.agent, task: t.text, status: 'done' })),
+  }
+}

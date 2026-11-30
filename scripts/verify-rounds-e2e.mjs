@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import * as RoomEnv from '../server/roomEnv.js'
-import { CHANGE_REQUESTS } from './bench-scenarios.mjs'
+import { CHANGE_REQUESTS, ROUND_AGENTS, ROUND_BASE_PLAN, roundEnvKey, fakeBaseRecall } from './bench-scenarios.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const argOf = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 ? process.argv[i + 1] : d }
@@ -38,29 +38,9 @@ const ok = async (method, url, body) => {
 let passed = 0
 const check = (name, cond, extra = '') => { assert.ok(cond, `${name} ${extra}`); passed++; console.log(`  ✓ ${name}`) }
 
-// İki rollü ekip: arayüz (html/css/app.js) ve mantık (timer.js + testler, 2 görev → "en çok görevli").
-const agentMd = (name, desc, body) => `---\nname: ${name}\ndescription: ${desc}\nmodel: sonnet\n---\n${body}\n`
-const AGENTS = [
-  { name: 'arayuz', content: agentMd('arayuz', 'Pomodoro sayacının arayüzü: index.html, style.css, app.js (DOM)', 'Sen bu küçük web projesinin arayüz geliştiricisisin. Vanilla JS, bağımlılık yok. DOM bağlantıları app.js\'te; mantığı timer.js\'ten içe aktar. Değişiklikleri hedefli Edit\'le yap.') },
-  { name: 'mantik', content: agentMd('mantik', 'Sayaç mantığı ve testleri: timer.js, test/', 'Sen bu projenin mantık geliştiricisisin. timer.js saf ve değişmez (her fonksiyon yeni durum döner); her değişikliğe node:test ile test yaz, npm test yeşil kalsın. Değişiklikleri hedefli Edit\'le yap.') },
-]
-const BASE_PLAN = {
-  stack: ['vanilla-js'],
-  goal: 'index.html, app.js, timer.js ve style.css mevcut; npm test 0 ile çıkıyor.',
-  tasks: [
-    { id: 'MAN-01', agent: 'mantik', text: 'Sayaç mantığı', dependsOn: [], owns: ['timer.js'] },
-    { id: 'MAN-02', agent: 'mantik', text: 'Mantık testleri', dependsOn: ['MAN-01'], owns: ['test/timer.test.js'] },
-    { id: 'ARA-01', agent: 'arayuz', text: 'Arayüz', dependsOn: ['MAN-01'], owns: ['index.html', 'style.css', 'app.js'] },
-  ],
-}
-
-// server.js envManifest() anahtarının aynısı (plan değişince eski koşu geçersiz sayılır).
-function envKey(dir) {
-  const env = RoomEnv.readEnv(dir)
-  const modelOf = (c) => (/^model:\s*(\S+)/m.exec(/^---\r?\n([\s\S]*?)\r?\n---/.exec(c || '')?.[1] || '')?.[1] || 'sonnet').replace(/["']/g, '')
-  const team = env.agents.map(a => ({ role: a.name, model: modelOf(a.content), n: env.plan.tasks.filter(t => t.agent === a.name).length })).filter(t => t.n)
-  return createHash('sha1').update(JSON.stringify({ g: env.plan.goal, t: env.plan.tasks, a: team.map(t => [t.role, t.model]) })).digest('hex').slice(0, 16)
-}
+const AGENTS = ROUND_AGENTS
+const BASE_PLAN = ROUND_BASE_PLAN
+const envKey = (dir) => roundEnvKey(RoomEnv.readEnv(dir), createHash)
 
 // Odayı sıfırdan kur: seed + ortam + sahte bitmiş temel koşu. Döner: { mediaId, dir, key }.
 async function setup(benchId) {
@@ -80,11 +60,7 @@ async function setup(benchId) {
 }
 function fakeBaseRun({ mediaId, dir, key }) {
   fs.mkdirSync(path.join(dir, '.recall'), { recursive: true })
-  fs.writeFileSync(path.join(dir, '.recall', `${mediaId}.json`), JSON.stringify({
-    mediaId: String(mediaId), goal: BASE_PLAN.goal, iteration: 3, maxIterations: 6, status: 'met',
-    lastCheck: { met: true, reason: 'sahte temel koşu', remaining: [] }, history: [], usage: { output: 1 },
-    tasks: BASE_PLAN.tasks.map(t => ({ id: t.id, role: t.agent, task: t.text, status: 'done' })),
-  }))
+  fs.writeFileSync(path.join(dir, '.recall', `${mediaId}.json`), JSON.stringify(fakeBaseRecall(mediaId)))
   return ok('PUT', `/api/media/${mediaId}`, { content: JSON.stringify({ idea: 'Tek sayfalık Pomodoro sayacı', ma: { planKey: key, status: 'planned' } }) })
 }
 

@@ -28,7 +28,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '..')
 
 // ── Senaryolar: scripts/bench-scenarios.mjs (bench/scenarios.md ile birebir) ──
-import { SCENARIOS, chatPromptsOf } from './bench-scenarios.mjs'
+import { SCENARIOS, chatPromptsOf, CHANGE_REQUESTS, ROUND_AGENTS, ROUND_BASE_PLAN, roundEnvKey, fakeBaseRecall } from './bench-scenarios.mjs'
+import { createHash } from 'node:crypto'
 import os from 'node:os'
 import * as RoomEnv from '../server/roomEnv.js'
 import * as maGit from '../server/maGit.js'
@@ -44,6 +45,9 @@ const BASE = arg('base', `http://localhost:${process.env.PORT || 5001}`)
 const KEEP = process.argv.includes('--keep')
 // Aşama 6: roomsession tile modeli (ör. --model sonnet). Yoksa sunucu varsayılanı.
 const TILE_MODEL = arg('model')
+// Aşama 4 (DEGISIKLIK-TURU-PLAN.md): change-* senaryolarında kol. 'chat' (varsayılan) =
+// RoomProject sohbeti; 'round' = Agent Setups değişiklik turu (planlayıcı + ekip + verify).
+const ARM = arg('arm', 'chat')
 // Oda proje ortamı (kapı: ortamsız oda tile'ı başlamaz). Varsayılan en yalın ortam:
 // kısa CLAUDE.md, MCP yok, skill yok. --env-mcp context7,exa · --env-skills user:recall,…
 // · --env-claude-md <dosya>. Seçim sonuç JSON'una (roomEnv) yazılır.
@@ -527,6 +531,38 @@ async function checkChange(dir, keys) {
   return { ok: Object.values(checks).every(Boolean), checks }
 }
 
+// Değişiklik turu kolu: Agent Setups tile'ı + iki rollü ekip (bench-scenarios ROUND_*),
+// temel koşu "bitmiş" sayılır; her istek bir tur → Başla → bitişi beklenir.
+async function runChangeRounds(benchId) {
+  const dir = path.join(ROOT, 'room-projects', String(benchId))
+  for (const m of await api('GET', '/api/media')) if (m.type === 'roomenv') await api('DELETE', `/api/media/${m.id}`)
+  const tile = await api('POST', '/api/roomenv', tileBody())
+  const claudeMd = ENV_CLAUDE_MD ? fs.readFileSync(ENV_CLAUDE_MD, 'utf8') : '# Bench odası\nÇalışma klasörü bu proje; dışına çıkma.\n'
+  await api('PUT', `/api/roomenv/${tile.id}`, { idea: 'Tek sayfalık Pomodoro sayacı', claudeMd, rules: [], mcp: ENV_MCP, skills: ENV_SKILLS, agents: ROUND_AGENTS, plan: ROUND_BASE_PLAN })
+  fs.mkdirSync(path.join(dir, '.recall'), { recursive: true })
+  fs.writeFileSync(path.join(dir, '.recall', `${tile.id}.json`), JSON.stringify(fakeBaseRecall(tile.id)))
+  await api('PUT', `/api/media/${tile.id}`, { content: JSON.stringify({ idea: 'Tek sayfalık Pomodoro sayacı', ma: { planKey: roundEnvKey(RoomEnv.readEnv(dir), createHash), status: 'planned' } }) })
+  console.log(`  Agent Setups tile: ${tile.id} (ekip: ${ROUND_AGENTS.map(a => a.name).join(', ')})`)
+  const rounds = []
+  let status = null
+  for (const key of scenario.changes) {
+    const r = await api('POST', `/api/roomenv/${tile.id}/change`, { request: CHANGE_REQUESTS[key] })
+    const busy = r.round.manifest.team.filter(t => t.tasks.length)
+    console.log(`  tur ${r.round.n} [${key}] ${r.round.scale}: ${busy.map(t => `${t.role}×${t.tasks.length}`).join(' + ')}${r.round.plan ? ` (planlayıcı q=${r.round.plan.quotaPoints?.toFixed(4)})` : ''}`)
+    await driveSSE('POST', `/api/multiagent/${tile.id}/loop/start`, {}, {
+      onEvent: (ev) => { if (ev.type === 'ma_task') console.log(`    [iter ${ev.iteration}]${ev.parallel ? ' ‖' : ''} ${ev.role}: ${String(ev.task).slice(0, 70)}`) },
+    })
+    status = await pollLoopUntilDone(`/api/multiagent/${tile.id}/loop/status`)
+    const done = status.rounds.find(x => x.n === r.round.n)
+    console.log(`    → ${done?.status} (iter ${status.recall?.iteration}, q=${status.recall?.usage?.quotaPoints?.toFixed(4)})`)
+    rounds.push({ n: r.round.n, change: key, scale: r.round.scale, roles: busy.map(t => t.role), tasks: busy.reduce((k, t) => k + t.tasks.length, 0),
+      planQuota: r.round.plan?.quotaPoints ?? null, status: done?.status, iterations: status.recall?.iteration, quota: status.recall?.usage?.quotaPoints ?? null,
+      adhoc: (status.recall?.tasks || []).filter(t => /^RC-/.test(t.id)).length, review: !!status.recall?.review })
+    if (done?.status !== 'met') break
+  }
+  return { mediaId: tile.id, recall: status?.recall || null, rounds }
+}
+
 async function runRoomsessionCrud() {
   const goal = scenario.goal || SCENARIOS[scenario.goalFrom]?.goal
   const media = await api('POST', '/api/roomsession', tileBody({
@@ -596,7 +632,8 @@ const RUNNERS = {
 
 // ── Ana akış ──────────────────────────────────────────────────────────────────
 async function main() {
-  console.log(`[bench] senaryo=${scenarioName} label=${label} base=${BASE}`)
+  console.log(`[bench] senaryo=${scenarioName} label=${label} base=${BASE}${scenario.changes ? ` kol=${ARM}` : ''}${TILE_MODEL ? ` model=${TILE_MODEL}` : ''}`)
+  if (ARM === 'round' && !scenario.changes) throw new Error('--arm round yalnız change-* senaryolarında')
 
   // Sunucu ayakta mı?
   try { await api('GET', '/api/usage/daily?days=1') }
@@ -614,7 +651,7 @@ async function main() {
   const startedAt = new Date()
   let result, error = null
   try {
-    result = await RUNNERS[scenarioName]()
+    result = (ARM === 'round' && scenario.changes) ? await runChangeRounds(bench.id) : await RUNNERS[scenarioName]()
   } catch (e) {
     error = e.message
     result = { mediaId: null, recall: null }
@@ -628,7 +665,7 @@ async function main() {
     functional = await checkChange(dir, scenario.changes)
     // Değişen dosyalar (seed'e göre): ajanın dokunduğu alan — "küçük iş küçük diff mi" izi.
     const after = maGit.snapshot(dir, 'bench: koşu sonu')
-    changedFiles = maGit.diffSince(dir, seedCommit, 1).stat.split('\n').slice(0, -1).map(l => l.trim())
+    changedFiles = maGit.diffSince(dir, seedCommit, 1).stat.split('\n').slice(0, -1).map(l => l.trim()).filter(l => !l.startsWith('.claude/'))   // ortam dosyaları (round kolu) sayılmaz
     console.log(`[bench] kalite (değişiklik kontrolü): ${functional.ok ? 'GEÇTİ' : 'KALDI'} ${JSON.stringify(functional.checks)}`)
     console.log(`[bench] değişen dosyalar (${after.slice(0, 8)}): ${changedFiles.join(' | ') || '(yok)'}`)
   } else if (['roomsession-crud', 'roomsession-api-plus', 'roomsession-features', 'roomsession-api-plus-chat', 'roomsession-chat3', 'team-todo'].includes(scenarioName) && !error) {
@@ -648,6 +685,8 @@ async function main() {
     scenario: scenarioName,
     roomEnv,
     label,
+    arm: scenario.changes ? ARM : null,
+    rounds: result.rounds || null,
     note: scenario.note,
     startedAt: startedAt.toISOString(),
     finishedAt: finishedAt.toISOString(),
