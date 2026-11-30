@@ -51,7 +51,8 @@ export const setCategoryOrder = (ids) => call('PUT', '/categories/order', { ids 
 export const deleteCategory = (id) => call('DELETE', `/categories/${id}`)
 
 // ─── Defterler ─────────────────────────────────────────────────────────────────
-export const getNotebooks = () => call('GET', '/books')
+// Kitaplığın defterleri; { all: true } odaya özgü defterleri de getirir (in_library: false)
+export const getNotebooks = ({ all = false } = {}) => call('GET', all ? '/books?scope=all' : '/books')
 export const getNotebook = (id) => call('GET', `/books/${id}`)
 export const createNotebook = (settings) => call('POST', '/books', settings).then((r) => r.id)
 export const updateNotebook = (id, settings) => call('PATCH', `/books/${id}`, settings)
@@ -60,6 +61,8 @@ export const setNotebookCategory = (id, categoryId) =>
 export const setNotebookShelves = (shelves) => call('PUT', '/books/shelves', { shelves })
 export const setNotebookPageCount = (id, count) => call('PUT', `/books/${id}/page-count`, { count })
 export const deleteNotebook = (id) => call('DELETE', `/books/${id}`)
+// Deftere kaç duvar tile'ı / kart bakıyor, içinde yazı var mı: { references, written }
+export const getNotebookReferences = (id) => call('GET', `/books/${id}/references`)
 
 // ─── Sayfalar ve bloklar (page = { notebookId, kind: 'page', ref }) ───────────────
 const pagePath = (page) => `/books/${page.notebookId}/pages/${page.ref}`

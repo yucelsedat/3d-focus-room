@@ -6,6 +6,9 @@
 // openLibraryForm bir söz döndürür: kaydedince sonuç (oluşturmada yeni defterin id'si), vazgeçince
 // ya da form başka yoldan kapanınca (sayfadan çıkma, yeni form) null.
 import { useStore } from '../../store/useStore'
+import { createNotebook } from '../../pages/library/api.js'
+import { DEFAULT_DOCUMENT_PAPER, KIND_DEFAULTS } from '../../pages/library/model.js'
+import { DEFAULT_BOOK_COLOR } from '../../pages/library/theme.js'
 import { libKey, reloadLibrary, useLibrary } from './libraryShelf'
 
 let pending = null   // { token, resolve }
@@ -47,6 +50,33 @@ export async function createLibraryBook({ categoryId, title } = {}) {
   await reloadLibrary()
   const book = useLibrary.getState().byId[id]
   return book ? libraryMeta(book) : null
+}
+
+// Odaya özgü defter (defter tile'ı, "Kitaplığa ekle" kapalı): form AÇILMAZ — formun varsayılanlarıyla
+// (PDF, A4, mürekkep kapak) hemen oluşturulur. Kapak, ad ve kategori kitaplığa alınırken seçilir
+// (promoteLibraryBook). Hata olursa fırlatır.
+export const ROOM_BOOK_TITLE = 'Oda defteri'
+export async function createRoomBook({ title } = {}) {
+  const id = await createNotebook({
+    title: title?.trim() || ROOM_BOOK_TITLE,
+    kind: 'pdf',
+    ...KIND_DEFAULTS.pdf,
+    paper: DEFAULT_DOCUMENT_PAPER,
+    color: DEFAULT_BOOK_COLOR,
+    in_library: false,
+  })
+  await reloadLibrary()
+  const book = useLibrary.getState().byId[id]
+  return book ? libraryMeta(book) : { lib: true, key: libKey(id), name: title?.trim() || ROOM_BOOK_TITLE }
+}
+
+// Oda defterini kitaplığa al: düzenleme formu "Kitaplığa ekle" kipinde açılır (kapak, ad, renk,
+// kategori); kaydedilince defter rafa geçer. Vazgeçilirse oda defteri olarak kalır.
+export async function promoteLibraryBook(id) {
+  const saved = await openLibraryForm({ mode: 'edit', id, promote: true })
+  if (!saved) return false
+  await reloadLibrary()
+  return true
 }
 
 // Defteri düzenle: kaydedilince kitaplık tazelenir — aynı deftere bakan bütün kartlar değişir

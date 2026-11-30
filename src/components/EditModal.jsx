@@ -8,6 +8,10 @@ import { pasteRichTextAsMarkdown } from '../utils/richTextToMarkdown'
 import { mdTileWidth, MD_PX_PER_UNIT, MD_COL_PX_W } from '../utils/markdownRender'
 import { ROOMENV_COLS } from '../utils/roomEnv'
 import { NotebookShelfMenu } from './canvas/NotebookShelf'
+import { parseDefterTile } from './notebook/defterTile'
+import { dropReleasedBooks, ensureLibrary, inLibrary, useLibrary } from './notebook/libraryShelf'
+import { getNotebookReferences } from '../pages/library/api.js'
+import { promoteLibraryBook } from './notebook/libraryForm'
 import EffortPicker from './EffortPicker'
 import ModelOptions from './ModelOptions'
 import { DEFAULT_MODEL, normalizeModel } from '../utils/models'
@@ -189,6 +193,28 @@ export function EditModal() {
     (m) => String(m.tileId) === String(selectedTile.id) && AGENT_TYPES.has(m.type) === (kind === 'agents')
   ) : []
 
+  // Defter tile'ının defteri (kitaplık listesinden): adı ve odaya özgü olup olmadığı
+  const libById = useLibrary(st => st.byId)
+  const hasDefter = tileMedia.some(m => m.type === 'defter')
+  useEffect(() => { if (hasDefter) ensureLibrary() }, [hasDefter])
+  const defterBook = (m) => {
+    if (m.type !== 'defter') return null
+    const id = parseDefterTile(m.content)
+    return id === null ? null : { id, book: libById[id] ?? null }
+  }
+  const [promotingId, setPromotingId] = useState(null)
+  // Odaya özgü defteri kitaplığa al: kapak / ad / kategori formu açılır (oda defteri formsuz
+  // oluşturuldu); kaydedilince defter rafa geçer, tile aynen kalır. Vazgeçilirse oda defteri kalır.
+  const promoteDefter = async (bookId) => {
+    if (promotingId) return
+    setPromotingId(bookId)
+    try {
+      await promoteLibraryBook(bookId)
+    } finally {
+      setPromotingId(null)
+    }
+  }
+
   React.useEffect(() => {
     const probeAspectRatio = (sourceUrl, type) => {
       if (type === 'youtube' || type === 'embed') {
@@ -334,6 +360,7 @@ export function EditModal() {
         const del = await fetch(`/api/media/${clonedMedia.id}`, { method: 'DELETE' }).then(r => r.json()).catch(() => ({}))
         removeMedia(clonedMedia.id)
         applySyncSiblings(del.siblings)
+        dropReleasedBooks(del.releasedBooks)
       }
       if (clonedMedia.mode === 'sync') applySyncSiblings(await fetchSyncSiblings(d))
       setClonedMedia(null)
@@ -878,13 +905,30 @@ export function EditModal() {
     loadRoom(roomId, roomName).catch(err => console.error('[EditModal] loadRoom error:', err))
   }
 
+  // Odaya özgü defterin son tile'ı silinecekse ve defterde yazı varsa önce sorulur (defter de
+  // içindekilerle silinir). Referans sayılamazsa da sorulur — emin olmadan sessizce silinmesin.
+  const confirmRoomDefterDelete = async (m) => {
+    const ref = defterBook(m)
+    if (!ref?.book || inLibrary(ref.book)) return true
+    const info = await getNotebookReferences(ref.id).catch(() => null)
+    if (info && (info.references > 1 || !info.written)) return true
+    return confirm(
+      `“${ref.book.title}” bu odaya özgü bir defter.\n\n` +
+      `Tile'ı kaldırınca defter de içindekilerle birlikte kalıcı olarak silinir. ` +
+      `Saklamak istersen önce “Kitaplığa ekle”yi kullan.\n\nSilinsin mi?`
+    )
+  }
+
   const handleDelete = async (id) => {
     try {
+      const m = worldMedia.find(x => x.id === id)
+      if (m && !(await confirmRoomDefterDelete(m))) return
       const r = await fetch(`/api/media/${id}`, { method: 'DELETE' })
       if (!r.ok) throw new Error('Sunucu hatası')
       const d = await r.json().catch(() => ({}))
       removeMedia(id)
       applySyncSiblings(d.siblings)
+      dropReleasedBooks(d.releasedBooks)
     } catch (err) {
       console.error(err)
       alert('Silme hatası!')
@@ -1019,8 +1063,30 @@ export function EditModal() {
                   <div style={{ flex: 1, marginRight: '10px' }}>
                     <span style={s.mediaItemLabel}>
                       {m.type === 'video' ? '🎬' : m.type === 'youtube' ? '▶️' : m.type === 'markdown' ? '📝' : m.type === 'canvas' ? '🎨' : m.type === 'session' ? '🤖' : m.type === 'roomchat' ? '🧠' : m.type === 'roomsession' ? '🏗' : m.type === 'projectview' ? '🖥' : m.type === 'bluprint' ? '📐' : m.type === 'multiagent' ? '🤝' : m.type === 'roomenv' ? '🧰' : m.type === 'defter' ? '📒' : m.type === 'sticky' ? '🗒' : m.type === 'header' ? '🔤' : '🖼'}{' '}
-                      {m.type === 'youtube' ? 'YouTube Video' : m.type === 'markdown' ? 'Metin' : m.type === 'canvas' ? 'Canvas' : m.type === 'session' ? 'AI Session' : m.type === 'roomchat' ? 'Oda Sohbeti' : m.type === 'roomsession' ? 'Oda Projesi' : m.type === 'projectview' ? 'ProjectView' : m.type === 'bluprint' ? 'Blueprint' : m.type === 'multiagent' ? 'MultiAgent' : m.type === 'roomenv' ? 'Agent Setups' : m.type === 'defter' ? 'Defter' : m.type === 'sticky' ? 'Sticky Not' : m.type === 'header' ? 'Başlık' : (m.url || '').split('/').pop()}
+                      {m.type === 'youtube' ? 'YouTube Video' : m.type === 'markdown' ? 'Metin' : m.type === 'canvas' ? 'Canvas' : m.type === 'session' ? 'AI Session' : m.type === 'roomchat' ? 'Oda Sohbeti' : m.type === 'roomsession' ? 'Oda Projesi' : m.type === 'projectview' ? 'ProjectView' : m.type === 'bluprint' ? 'Blueprint' : m.type === 'multiagent' ? 'MultiAgent' : m.type === 'roomenv' ? 'Agent Setups' : m.type === 'defter' ? (defterBook(m)?.book ? `Defter · ${defterBook(m).book.title}` : 'Defter') : m.type === 'sticky' ? 'Sticky Not' : m.type === 'header' ? 'Başlık' : (m.url || '').split('/').pop()}
                     </span>
+                    {(() => {
+                      const ref = defterBook(m)
+                      if (!ref?.book) return null
+                      const room = !inLibrary(ref.book)
+                      return (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 5, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: '0.16em', textTransform: 'uppercase', padding: '2px 7px', borderRadius: 999,
+                            color: room ? '#e0b050' : '#8fb39a', border: `1px solid ${room ? 'rgba(224,176,80,0.45)' : 'rgba(143,179,154,0.4)'}` }}
+                            title={room ? 'Kitaplıkta görünmez; tile duvardan kaldırılınca defter de silinir' : 'Kitaplığın rafında duruyor; tile silinse de kalır'}>
+                            {room ? 'Oda defteri' : 'Kitaplıkta'}
+                          </span>
+                          {room && (
+                            <button type="button" disabled={promotingId === ref.id} onClick={() => promoteDefter(ref.id)}
+                              title="Kapağını, adını ve kategorisini seçip kitaplığa ekle: rafta da durur, tile silinince silinmez"
+                              style={{ background: 'none', border: 0, padding: 0, cursor: promotingId === ref.id ? 'progress' : 'pointer',
+                                color: '#e0b050', fontSize: 11, fontWeight: 200, textDecoration: 'underline', textUnderlineOffset: 3 }}>
+                              {promotingId === ref.id ? 'kapak ayarlanıyor…' : '📚 Kitaplığa ekle'}
+                            </button>
+                          )}
+                        </div>
+                      )
+                    })()}
                     <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
                       <label style={{ fontSize: '11px', color: '#888', display: 'flex', alignItems: 'center' }}>
                         G:
@@ -1319,10 +1385,13 @@ export function EditModal() {
               <p style={{ color: '#e0b050', fontSize: '13px', margin: '0 0 6px', fontWeight: 600 }}>📒 Defter</p>
               <p style={{ color: '#777', fontSize: '11px', margin: '0 0 10px', lineHeight: 1.5 }}>
                 Kitaplıktaki bir defteri ara ve seç; yoksa aradığın adla oluştur. Defter duvara metin tile
-                boyutunda basılır — kitaplıktaki defterin kendisidir, yazdıkların kitaplıkta da görünür.
+                boyutunda basılır. Kitaplıktan seçilen defterin kendisidir, yazdıkların kitaplıkta da görünür.
+                Yeni defter varsayılan olarak bu odaya özgüdür ve ayar sormadan hemen duvara eklenir; kapağını
+                sonra “Kitaplığa ekle”de seçersin. Baştan rafta da dursun istersen “Kitaplığa ekle”yi aç.
                 Sayfaları tile'ın yanındaki ◀ ▶ düğmeleriyle çevirirsin.
               </p>
               <NotebookShelfMenu
+                libraryToggle
                 pickTitle="Duvara defter olarak ekle"
                 onPick={addDefterTile}
                 style={{ width: '100%', boxSizing: 'border-box', opacity: loading ? 0.6 : 1, pointerEvents: loading ? 'none' : 'auto' }}

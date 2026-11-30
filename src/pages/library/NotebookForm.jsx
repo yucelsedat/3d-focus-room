@@ -107,7 +107,9 @@ export function EditNotebookPage() {
 
 // Düzenleme formu: rota ve oyundaki form overlay'i (LibraryFormOverlay) aynısını kullanır.
 // onDone / onCancel verilirse (gömülü) kaydedince / geri dönünce onlar çağrılır.
-export function EditNotebookForm({ id, onDone, onCancel }) {
+// promote: odaya özgü defter kitaplığa alınıyor — kapak, ad ve kategori burada seçilir, kaydedince
+// defter rafa geçer (oda defteri formsuz, varsayılan ayarlarla oluşturulmuştu).
+export function EditNotebookForm({ id, promote = false, onDone, onCancel }) {
   const [nb, setNb] = useState(null)
   const [missing, setMissing] = useState(false)
 
@@ -150,16 +152,17 @@ export function EditNotebookForm({ id, onDone, onCancel }) {
   if (!nb) return <div className="lib-root"><div className="lib-app" style={styles.safe} /></div>
 
   return (
-    <NotebookForm mode="edit" initial={nb} onSubmit={(settings) => updateNotebook(nb.id, settings)}
-      onDone={onDone} onCancel={onCancel} />
+    <NotebookForm mode="edit" initial={promote ? { ...nb, in_library: true } : nb} promote={promote}
+      onSubmit={(settings) => updateNotebook(nb.id, settings)} onDone={onDone} onCancel={onCancel} />
   )
 }
 
 // Defter oluşturma ve düzenleme. Oluştururken önce tür, sonra kapak (kapağın etiketine yazılan
 // ad, renk ve kitaplıkta duracağı kategori), en son sayfalar seçilir. Düzenlerken tür değişmez.
 // Gömülüyken (oyun, canvas, timeline) onCancel ilk adımdan geri dönünce, onDone(sonuç) kaydedince
-// çağrılır; verilmezse ikisi de kitaplığa döner.
-export function NotebookForm({ mode, initial, onSubmit, onDone, onCancel }) {
+// çağrılır; verilmezse ikisi de kitaplığa döner. promote: oda defterini kitaplığa alma (başlık ve
+// son düğme "Kitaplığa ekle"; settings.in_library true gider).
+export function NotebookForm({ mode, initial, promote = false, onSubmit, onDone, onCancel }) {
   const goBackToLibrary = useGoBackToLibrary()
   const bodyRef = useRef(null)
   const width = useWidth(bodyRef)
@@ -256,7 +259,7 @@ export function NotebookForm({ mode, initial, onSubmit, onDone, onCancel }) {
             <Icon name="arrow-back" size={24} color={colors.onInk} />
           </button>
           <div style={styles.headerText}>
-            <h1 style={styles.title}>{mode === 'create' ? 'Yeni defter' : 'Defteri düzenle'}</h1>
+            <h1 style={styles.title}>{promote ? 'Kitaplığa ekle' : mode === 'create' ? 'Yeni defter' : 'Defteri düzenle'}</h1>
             {steps.length > 1 && (
               <div style={styles.stepText}>{`${stepIndex + 1} / ${steps.length} · ${STEP_NAMES[step]}`}</div>
             )}
@@ -301,7 +304,7 @@ export function NotebookForm({ mode, initial, onSubmit, onDone, onCancel }) {
               className="lib-card"
               style={{ ...styles.button, ...styles.primary, ...(!canContinue ? styles.disabled : null) }}
             >
-              <span style={styles.buttonText}>{last ? (mode === 'create' ? 'Oluştur' : 'Kaydet') : 'İleri'}</span>
+              <span style={styles.buttonText}>{last ? (promote ? 'Kitaplığa ekle' : mode === 'create' ? 'Oluştur' : 'Kaydet') : 'İleri'}</span>
             </button>
           </div>
         </div>

@@ -3,8 +3,8 @@
 // oluşturur, defteri düzenler. Ad, renk ve kategori deftere aittir (kitaplık), karta değil.
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../../store/useStore'
-import { useLibrary, refreshLibrary, libKey, KIND_LABEL } from '../notebook/libraryShelf'
-import { createLibraryBook, editLibraryBook, libraryMeta } from '../notebook/libraryForm'
+import { useLibrary, refreshLibrary, libKey, inLibrary, KIND_LABEL } from '../notebook/libraryShelf'
+import { createLibraryBook, createRoomBook, editLibraryBook, libraryMeta } from '../notebook/libraryForm'
 import { bookColorOf } from '../../pages/library/theme.js'
 import { stopEvt, searchByName } from './canvasUtils'
 
@@ -23,10 +23,17 @@ const PAPER = '#f7f2e4'
 // birebir bir defter değilse listenin başında vurgulu "oluştur ve ekle" durur — Enter formu o adla açar.
 // ↑/↓ satırlar arasında gezer, Enter vurgulu satırı seçer.
 // pickTitle: satırın ipucu (medya modalında "Duvara defter olarak ekle")
-export function NotebookShelfMenu({ u = 1, style, onPick, pickTitle = "Canvas'a kart olarak ekle" }) {
-  const { books, categories, state } = useLibrary()
+// libraryToggle (defter tile'ı): "+ Yeni defter"in önünde "Kitaplığa ekle" anahtarı, her açılışta
+// KAPALI — yeni defter formsuz, hemen odaya özgü olarak oluşturulur ve duvara basılır (kitaplıkta
+// görünmez, tile duvardan kalkınca silinir; kapak ayarları kitaplığa alınırken). Açıksa kitaplık formu.
+// Listede yalnız kitaplıktaki defterler durur; odaya özgü defterler başka yere eklenmez.
+export function NotebookShelfMenu({ u = 1, style, onPick, pickTitle = "Canvas'a kart olarak ekle", libraryToggle = false }) {
+  const { books: allBooks, categories, state } = useLibrary()
+  const books = allBooks.filter(inLibrary)
   const held = useStore(st => st.heldNotebook)
   const [busy, setBusy] = useState(false)
+  const [toLibrary, setToLibrary] = useState(false)
+  const roomOnly = libraryToggle && !toLibrary
   const [query, setQuery] = useState('')
   const [activeIdx, setActiveIdx] = useState(0)
   const listRef = useRef(null)
@@ -38,8 +45,12 @@ export function NotebookShelfMenu({ u = 1, style, onPick, pickTitle = "Canvas'a 
     if (busy) return
     setBusy(true)
     try {
-      const meta = await createLibraryBook({ title: title || undefined })
+      const meta = roomOnly
+        ? await createRoomBook({ title })
+        : await createLibraryBook({ title: title || undefined })
       if (meta) onPick(meta)
+    } catch (err) {
+      alert(err?.message || 'Defter oluşturulamadı')
     } finally { setBusy(false) }
   }
   const heldBook = books.find(b => libKey(b.id) === held)
@@ -94,7 +105,7 @@ export function NotebookShelfMenu({ u = 1, style, onPick, pickTitle = "Canvas'a 
         <span style={{ display: 'block', font: `italic 200 ${17 * u}px/1.15 ${FONT_DISPLAY}`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
           textDecoration: 'underline', textUnderlineOffset: 3 * u }}>{opt.name}</span>
         <span style={{ display: 'block', font: `800 ${9 * u}px ${FONT_UI}`, letterSpacing: '0.16em', textTransform: 'uppercase',
-          color: 'rgba(247,242,228,0.45)', marginTop: 3 * u }}>oluştur ve ekle</span>
+          color: 'rgba(247,242,228,0.45)', marginTop: 3 * u }}>{roomOnly ? 'oda defteri olarak duvara ekle' : 'oluştur ve ekle'}</span>
       </span>
     </button>
   ))
@@ -143,12 +154,38 @@ export function NotebookShelfMenu({ u = 1, style, onPick, pickTitle = "Canvas'a 
             textDecoration: 'none', font: `800 ${10 * u}px ${FONT_UI}` }}>
           ↗
         </a>
+        {libraryToggle && (
+          <button type="button" role="switch" aria-checked={toLibrary} onMouseDown={stopEvt}
+            onClick={(e) => { stopEvt(e); setToLibrary(v => !v) }}
+            title={toLibrary ? 'Yeni defter kapağı ayarlanarak kitaplığa da eklenir' : 'Yeni defter hemen duvara eklenir, yalnız bu odaya ait olur'}
+            style={{ display: 'flex', alignItems: 'center', gap: 7 * u, padding: `${5 * u}px ${9 * u}px ${5 * u}px ${6 * u}px`, borderRadius: 999,
+              border: `1px solid ${toLibrary ? 'rgba(244,211,94,0.55)' : 'rgba(247,242,228,0.2)'}`,
+              background: toLibrary ? 'rgba(244,211,94,0.1)' : 'transparent', cursor: 'pointer', transition: 'all 160ms ease' }}>
+            <span style={{ position: 'relative', width: 26 * u, height: 15 * u, flexShrink: 0, borderRadius: 999, boxSizing: 'border-box',
+              border: `1px solid ${toLibrary ? '#f4d35e' : 'rgba(247,242,228,0.4)'}`, background: toLibrary ? '#f4d35e' : 'transparent',
+              transition: 'all 160ms ease' }}>
+              <span style={{ position: 'absolute', top: 2 * u, left: 2 * u, width: 9 * u, height: 9 * u, borderRadius: 999,
+                background: toLibrary ? '#1b1a18' : 'rgba(247,242,228,0.7)', transform: `translateX(${toLibrary ? 11 * u : 0}px)`,
+                transition: 'transform 160ms ease, background 160ms ease' }} />
+            </span>
+            <span style={{ font: `800 ${9 * u}px ${FONT_UI}`, letterSpacing: '0.14em', textTransform: 'uppercase', whiteSpace: 'nowrap',
+              color: toLibrary ? '#f4d35e' : 'rgba(247,242,228,0.6)' }}>Kitaplığa ekle</span>
+          </button>
+        )}
         <button type="button" disabled={busy} onMouseDown={stopEvt} onClick={(e) => { stopEvt(e); create(search.query) }}
           style={{ padding: `${7 * u}px ${12 * u}px`, borderRadius: 4 * u, border: 0, background: PAPER, color: '#1b1a18', cursor: busy ? 'progress' : 'pointer',
             font: `800 ${10 * u}px ${FONT_UI}`, letterSpacing: '0.14em', textTransform: 'uppercase' }}>
           + Yeni defter
         </button>
       </div>
+      {libraryToggle && (
+        <div style={{ padding: `${7 * u}px ${12 * u}px`, borderBottom: '1px solid rgba(247,242,228,0.1)',
+          font: `200 ${11 * u}px/1.45 ${FONT_UI}`, color: 'rgba(247,242,228,0.55)' }}>
+          {toLibrary
+            ? 'Önce kapağını, adını ve kategorisini seçersin; defter kitaplığa da eklenir, tile silinse de rafta kalır.'
+            : <>Yeni defter ayar sormadan <b style={{ fontWeight: 800, color: 'rgba(247,242,228,0.8)' }}>hemen duvara</b> eklenir ve yalnız bu odaya ait olur — tile duvardan kaldırılınca içindekilerle silinir. Kapağını sonra “Kitaplığa ekle”de seçersin.</>}
+        </div>
+      )}
       <div style={{ padding: `${10 * u}px ${12 * u}px`, borderBottom: '1px solid rgba(247,242,228,0.1)' }}>
         <input type="text" autoFocus value={query} placeholder="Defter ara…" aria-label="Defter ara"
           onChange={e => { setQuery(e.target.value); setActiveIdx(0) }} onKeyDown={onSearchKey}
