@@ -61,6 +61,8 @@ export function RoomNavHUD() {
   const roomHistory = useStore(s => s.roomHistory)
   const currentRoomName = useStore(s => s.currentRoomName)
   const activeModal = useStore(s => s.activeModal)
+  const agentChatOpen = useStore(s => s.agentChatOpen)
+  const agentChatMinimized = useStore(s => s.agentChatMinimized)
   const menuModal = useStore(s => s.menuModal)
   const roomModal = useStore(s => s.roomModal)
   const notebookOpen = useStore(s => s.notebookOpen)
@@ -85,7 +87,7 @@ export function RoomNavHUD() {
     loadRoom(id, name).catch(err => console.error('[RoomNavHUD] loadRoom error:', err))
   }
 
-  const visible = !locked && !activeModal && !menuModal && !roomModal && !notebookOpen
+  const visible = !locked && !activeModal && !(agentChatOpen && !agentChatMinimized) && !menuModal && !roomModal && !notebookOpen
 
   return (
     <div style={{

@@ -32,17 +32,17 @@ export function KeyHandler() {
   const [subscribeKeys] = useKeyboardControls()
   const {
     openModal, hoveredTile,
-    activeModal, roomModal, openRoomModal, closeRoomModal,
+    activeModal, agentChatOpen, agentChatMinimized, roomModal, openRoomModal, closeRoomModal,
     menuModal, openMenuModal, closeMenuModal,
     canvasEditorOpen, notebookOpen, openNotebook,
   } = useStore()
 
   // Release pointer lock whenever any modal or canvas editor is active
   useEffect(() => {
-    if ((activeModal || roomModal || menuModal || canvasEditorOpen || notebookOpen) && document.pointerLockElement) {
+    if ((activeModal || (agentChatOpen && !agentChatMinimized) || roomModal || menuModal || canvasEditorOpen || notebookOpen) && document.pointerLockElement) {
       document.exitPointerLock()
     }
-  }, [activeModal, roomModal, menuModal, canvasEditorOpen, notebookOpen])
+  }, [activeModal, agentChatOpen, agentChatMinimized, roomModal, menuModal, canvasEditorOpen, notebookOpen])
 
   // Defterin el yazısı fontunu (Caveat, kitaplık defterleri) önceden ısıt — ilk açılışta satırlar zıplamasın
   useEffect(() => {
@@ -54,60 +54,60 @@ export function KeyHandler() {
     return subscribeKeys(
       (state) => state.edit,
       (pressed) => {
-        if (pressed && !isTyping() && hoveredTile && !activeModal && !roomModal && !menuModal && !notebookOpen) {
+        if (pressed && !isTyping() && hoveredTile && !activeModal && !(agentChatOpen && !agentChatMinimized) && !roomModal && !menuModal && !notebookOpen) {
           openModal(hoveredTile)
         }
       }
     )
-  }, [subscribeKeys, hoveredTile, activeModal, roomModal, menuModal, notebookOpen, openModal])
+  }, [subscribeKeys, hoveredTile, activeModal, agentChatOpen, agentChatMinimized, roomModal, menuModal, notebookOpen, openModal])
 
   // R — ajanlar (kodlama / proje tile'ları); E ile aynı modal, yalnızca ajan sekmeleri
   useEffect(() => {
     return subscribeKeys(
       (state) => state.agents,
       (pressed) => {
-        if (pressed && !isTyping() && hoveredTile && !activeModal && !roomModal && !menuModal && !notebookOpen) {
+        if (pressed && !isTyping() && hoveredTile && !activeModal && !(agentChatOpen && !agentChatMinimized) && !roomModal && !menuModal && !notebookOpen) {
           openModal(hoveredTile, null, 'agents')
         }
       }
     )
-  }, [subscribeKeys, hoveredTile, activeModal, roomModal, menuModal, notebookOpen, openModal])
+  }, [subscribeKeys, hoveredTile, activeModal, agentChatOpen, agentChatMinimized, roomModal, menuModal, notebookOpen, openModal])
 
   // T — room settings
   useEffect(() => {
     return subscribeKeys(
       (state) => state.room,
       (pressed) => {
-        if (pressed && !isTyping() && !activeModal && !menuModal && !notebookOpen) {
+        if (pressed && !isTyping() && !activeModal && !(agentChatOpen && !agentChatMinimized) && !menuModal && !notebookOpen) {
           roomModal ? closeRoomModal() : openRoomModal()
         }
       }
     )
-  }, [subscribeKeys, activeModal, roomModal, menuModal, notebookOpen, openRoomModal, closeRoomModal])
+  }, [subscribeKeys, activeModal, agentChatOpen, agentChatMinimized, roomModal, menuModal, notebookOpen, openRoomModal, closeRoomModal])
 
   // Q — main menu
   useEffect(() => {
     return subscribeKeys(
       (state) => state.menu,
       (pressed) => {
-        if (pressed && !isTyping() && !activeModal && !roomModal && !notebookOpen) {
+        if (pressed && !isTyping() && !activeModal && !(agentChatOpen && !agentChatMinimized) && !roomModal && !notebookOpen) {
           menuModal ? closeMenuModal() : openMenuModal()
         }
       }
     )
-  }, [subscribeKeys, activeModal, roomModal, menuModal, notebookOpen, openMenuModal, closeMenuModal])
+  }, [subscribeKeys, activeModal, agentChatOpen, agentChatMinimized, roomModal, menuModal, notebookOpen, openMenuModal, closeMenuModal])
 
   // B — elindeki defter. Yalnızca açar: defter açıkken "b" yazılabilsin, kapatma geri / Esc ile.
   useEffect(() => {
     return subscribeKeys(
       (state) => state.notebook,
       (pressed) => {
-        if (pressed && !isTyping() && !notebookOpen && !activeModal && !roomModal && !menuModal && !canvasEditorOpen) {
+        if (pressed && !isTyping() && !notebookOpen && !activeModal && !(agentChatOpen && !agentChatMinimized) && !roomModal && !menuModal && !canvasEditorOpen) {
           openHeldNotebook(openNotebook)
         }
       }
     )
-  }, [subscribeKeys, notebookOpen, activeModal, roomModal, menuModal, canvasEditorOpen, openNotebook])
+  }, [subscribeKeys, notebookOpen, activeModal, agentChatOpen, agentChatMinimized, roomModal, menuModal, canvasEditorOpen, openNotebook])
 
   return null
 }

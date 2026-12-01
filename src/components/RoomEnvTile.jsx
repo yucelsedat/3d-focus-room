@@ -2,11 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { MD_PX_PER_UNIT, MD_COL_PX_W } from '../utils/markdownRender'
-import { ROOMENV_SECTIONS, HOOK_PRESETS, applyHookPreset, applyPresetSelection } from '../utils/roomEnv'
+import { ROOMENV_SECTIONS, HOOK_PRESETS, applyHookPreset, applyPresetSelection, AGENT_MODELS, agentModelOf, agentEffortOf, setAgentField } from '../utils/roomEnv'
+import { EFFORT_LEVELS, EFFORT_META } from '../utils/effort'
 import AgentCrew from '../agentfloor/AgentCrew'
+import AgentInstaller from '../agentfloor/AgentInstaller'
 import { useMultiAgent } from './multiagent/useMultiAgent'
 import { MultiAgentBody, MultiAgentControls } from './multiagent/MultiAgentBody'
 import { MA_THEME_ROOMENV, MA_KEYFRAMES } from './multiagent/maTheme'
+import { useStore } from '../store/useStore'
 
 // Agent Setups tile'ı (tip: roomenv): odanın Claude ayarları metin tile'ı gibi yan yana sütunlarda.
 // Fikir · Talimatlar (CLAUDE.md) · Kurallar · Ajanlar · MCP · Skill'ler · Hook'lar · MultiAgent.
@@ -14,8 +17,9 @@ import { MA_THEME_ROOMENV, MA_KEYFRAMES } from './multiagent/maTheme'
 // kural/MCP/skill/hook seçer; öneri alanlara KAYDEDİLMEDEN dolar, kullanıcı onaylar.
 // Sunucu: /api/roomenv/:mediaId (GET/PUT) — yazılan yer room-projects/<oda>/ (server/roomEnv.js).
 // "Kaydet ve onayla" = kapının açılması: Oda Projesi / MultiAgent ancak bundan sonra başlar.
-// Önerici en az bir ajan (Ajanlar sütunu) ve onlara görev planı da yazar; plan ortamla
-// kaydedilir ve MultiAgent sütunu yalnız "Başla" ile o planı çalıştırır (mimar yok).
+// Önerici = planlayıcı (2026-12-01, Anthropic "harness design" yazısı): fikri ürün tanımına ve
+// değerlendirme ölçütlerine genişletir; üretici + değerlendirici rollerini sistem kurar. Plan ortamla
+// kaydedilir; MultiAgent sütunu "Başla" ile üretim ↔ değerlendirme turlarını çalıştırır.
 // MultiAgent sütunu: durumu bu tile'ın id'sine bağlı (/api/multiagent/:id/*, sunucuda
 // içerikte `ma` altında); oda ekibi 3D'de bu tile'ın önünde çalışır.
 
@@ -102,7 +106,7 @@ const mdErrors = (items, re, hint) => items.map((r, i) =>
   !re.test(r.name) ? hint : items.findIndex(x => x.name === r.name) !== i ? 'aynı ad' : null)
 
 // Kurallar ve Ajanlar sütunlarının ortak düzenleyicisi: ad çipleri + seçili dosyanın adı/içeriği.
-function MdFilesEditor({ items, setItems, errors, addLabel, makeNew, placeholder, emptyText }) {
+function MdFilesEditor({ items, setItems, errors, addLabel, makeNew, placeholder, emptyText, renderExtra = null }) {
   const [idx, setIdx] = useState(0)
   const cur = items[Math.min(idx, items.length - 1)]
   const at = Math.min(idx, items.length - 1)
@@ -134,6 +138,7 @@ function MdFilesEditor({ items, setItems, errors, addLabel, makeNew, placeholder
             <button style={{ ...ghostBtn, color: C.bad }} onClick={remove}>Sil</button>
           </div>
           {errors[at] && <span style={{ color: C.bad, fontSize: T.note }}>{errors[at]}</span>}
+          {renderExtra && renderExtra(cur, update)}
           <textarea value={cur.content} onChange={e => update({ content: e.target.value })} spellCheck={false}
             placeholder={placeholder} style={textArea(false)} />
         </>
@@ -141,6 +146,32 @@ function MdFilesEditor({ items, setItems, errors, addLabel, makeNew, placeholder
         <p style={{ margin: 0, fontWeight: 200, fontSize: T.body, color: C.mute, lineHeight: 1.5 }}>{emptyText}</p>
       )}
     </>
+  )
+}
+
+// Rolün modeli ve eforu — frontmatter'daki `model:` / `effort:` satırlarını yazar.
+// Varsayılan Opus 5.5 + high (kullanıcı kararı 2026-11-30); ucuz rol için elle düşürülür.
+const MODEL_LABEL = { opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5', fable: 'Fable 5.2' }
+function AgentModelPicker({ content, onChange }) {
+  const model = agentModelOf(content), effort = agentEffortOf(content)
+  const row = { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }
+  const lab = { fontFamily: F.mono, fontWeight: 200, fontSize: T.note, color: C.faint, width: 58 }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={row}>
+        <span style={lab}>model</span>
+        {AGENT_MODELS.map(m => (
+          <button key={m} style={chip(model === m)} onClick={() => onChange(setAgentField(content, 'model', m))}>{MODEL_LABEL[m] || m}</button>
+        ))}
+        {!AGENT_MODELS.includes(model) && <span style={chip(true)}>{model}</span>}
+      </div>
+      <div style={row}>
+        <span style={lab}>efor</span>
+        {EFFORT_LEVELS.map(e => (
+          <button key={e} style={chip(effort === e)} title={EFFORT_META[e].hint} onClick={() => onChange(setAgentField(content, 'effort', e))}>{e}</button>
+        ))}
+      </div>
+    </div>
   )
 }
 
@@ -175,7 +206,6 @@ export default function RoomEnvTile({ id, width, height }) {
   const [catalog, setCatalog] = useState({ skills: [], mcp: [] })
   const [templates, setTemplates] = useState([])
   const [idea, setIdea] = useState('')
-  const [proposeModel, setProposeModel] = useState('sonnet')
   const [proposing, setProposing] = useState(false)
   const [proposal, setProposal] = useState(null)   // { template, dropped, model, quotaPoints }
   const [why, setWhy] = useState({})                // sütun başına ajanın gerekçesi
@@ -192,7 +222,14 @@ export default function RoomEnvTile({ id, width, height }) {
   const [msg, setMsg] = useState(null)            // { kind: 'ok'|'bad', text }
   const [loadErr, setLoadErr] = useState(null)
   const [roomId, setRoomId] = useState(null)
+  const agentIdeaSubmission = useStore(s => s.agentIdeaSubmission)
   const ma = useMultiAgent(id)
+
+  useEffect(() => {
+    if (!agentIdeaSubmission || String(agentIdeaSubmission.id) !== String(id)) return
+    setIdea(agentIdeaSubmission.text)
+    useStore.getState().clearAgentIdeaSubmission(agentIdeaSubmission.token)
+  }, [agentIdeaSubmission, id])
 
   const applyEnv = (env) => {
     setLoaded(env)
@@ -304,14 +341,14 @@ export default function RoomEnvTile({ id, width, height }) {
     try {
       const r = await fetch(`/api/roomenv/${id}/propose`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idea, model: proposeModel, mode }),
+        body: JSON.stringify({ idea, mode }),
       })
       const d = await readJson(r, 'öneri alınamadı')
       applyProposal(d.proposal)
-      setProposal({ template: d.proposal.template, dropped: d.proposal.dropped || [], model: d.model, mode: d.mode, quotaPoints: d.quotaPoints })
-      setMsg(!d.proposal.agents?.length || !d.proposal.plan
-        ? { kind: 'bad', text: 'Öneri ajan ya da görev planı içermiyor — fikri biraz netleştirip tekrar öner.' }
-        : { kind: 'ok', text: `${d.mode === 'reassess' ? 'Yeniden değerlendirme' : 'Öneri'} alanlara doldu — ${d.proposal.agents.length} ajan, ${d.proposal.plan.tasks.length} görev. İncele, sonra "Kaydet ve onayla".` })
+      setProposal({ template: d.proposal.template, dropped: d.proposal.dropped || [], model: d.model, effort: d.effort, mode: d.mode, quotaPoints: d.quotaPoints })
+      setMsg(!d.proposal.plan
+        ? { kind: 'bad', text: 'Öneri ürün tanımı içermiyor — fikri biraz netleştirip tekrar öner.' }
+        : { kind: 'ok', text: `${d.mode === 'reassess' ? 'Yeniden değerlendirme' : 'Öneri'} alanlara doldu — ürün tanımı (${Math.round((d.proposal.plan.spec || '').length / 100) / 10}k karakter) ve ${d.proposal.plan.criteria?.length || 0} değerlendirme ölçütü. İncele, sonra "Kaydet ve onayla".` })
     } catch (e) {
       setMsg({ kind: 'bad', text: e.message })
     } finally {
@@ -339,15 +376,29 @@ export default function RoomEnvTile({ id, width, height }) {
   const S = Object.fromEntries(ROOMENV_SECTIONS.map(s => [s.id, s]))
   // Kaydedilmemiş planın önizlemesi (sunucudaki envManifest'in istemci eşi; yalnız gösterim).
   const previewManifest = useMemo(() => {
+    if (plan?.mode === 'harness' && plan.spec) {
+      // Planlayıcı → üretici → değerlendirici (sunucudaki harnessManifest'in istemci eşi).
+      const prof = (n) => agents.find(a => a.name === n)?.content || ''
+      const m = (n) => prof(n) ? `${agentModelOf(prof(n))} · ${agentEffortOf(prof(n))}` : 'opus · high'
+      return {
+        harness: true, stack: plan.stack || [], spec: plan.spec, criteria: plan.criteria || [], goal: plan.goal || '',
+        maxIterations: 3, team: [{ role: 'uretici', agentProfile: 'uretici', model: m('uretici'), tasks: [] }],
+        evaluator: { agentProfile: 'degerlendirici', model: m('degerlendirici') },
+      }
+    }
     if (!plan?.tasks?.length) return null
     const team = agents.map(a => ({
       role: a.name, agentProfile: a.name,
-      model: (/^model:\s*(\S+)/m.exec(a.content || '')?.[1] || 'sonnet').replace(/["']/g, ''),
-      tasks: plan.tasks.filter(t => t.agent === a.name).map(t => ({ id: t.id, text: t.text })),
+      model: `${agentModelOf(a.content)} · ${agentEffortOf(a.content)}`,
+      tasks: plan.tasks.filter(t => t.agent === a.name).map(t => ({
+        id: t.id, text: t.text,
+        skills: (t.skills || []).map(x => catalog.skills.find(s => s.id === x)?.dir || x), mcp: t.mcp || [],
+        ...(t.model && t.model !== agentModelOf(a.content) ? { model: t.model } : {}),
+      })),
     })).filter(t => t.tasks.length)
     if (!team.length) return null
     return { stack: plan.stack || [], goal: plan.goal, team, maxIterations: plan.tasks.length + 3 }
-  }, [plan, agents])
+  }, [plan, agents, catalog.skills])
   // Sunucu kapısı kayıtlı ortama bakar; kaydedilmemiş değişiklik varken başlatmak,
   // ekibin ekranda görünenden farklı bir ortamla çalışması demek → istemcide de kilit.
   const maLocked = !status?.ready ? 'Ortam onaylanmadı — önce soldaki sütunları doldurup "Kaydet ve onayla".'
@@ -357,6 +408,7 @@ export default function RoomEnvTile({ id, width, height }) {
     <mesh position={[0, 0, 0.02]}>
       <planeGeometry args={[w, h]} />
       <meshBasicMaterial transparent opacity={0} depthWrite={false} side={THREE.DoubleSide} />
+      <AgentInstaller id={id} tileWidth={w} />
       {ma.showCrew && ma.crew.order.length > 0 && <AgentCrew crew={ma.crew} tileWidth={w} mediaId={id} anchor="room-center" />}
       <Html transform position={[0, 0, 0.01]} scale={scaleFactor} style={{ pointerEvents: 'none' }}>
         <style>{MA_KEYFRAMES}</style>
@@ -412,10 +464,7 @@ export default function RoomEnvTile({ id, width, height }) {
                 style={{ ...textArea(false), fontFamily: F.ui, fontSize: T.body, opacity: proposing ? 0.6 : 1 }}
               />
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                {['sonnet', 'opus'].map(m => (
-                  <button key={m} style={chip(proposeModel === m)} onClick={() => setProposeModel(m)} disabled={!!proposing}
-                    title={m === 'opus' ? 'Daha özenli, daha pahalı' : 'Hızlı ve ucuz (önerilen)'}>{m}</button>
-                ))}
+                <span style={{ ...chip(true), cursor: 'default' }} title="Planlayıcı: fikri ürün tanımına ve değerlendirme ölçütlerine genişletir — Opus 5.5, high efor">Opus 5.5 · high</span>
                 <span style={{ flex: 1 }} />
                 {canReassess && (
                   <button
@@ -441,16 +490,16 @@ export default function RoomEnvTile({ id, width, height }) {
                 <span style={{ fontFamily: F.ui, fontWeight: 200, fontSize: T.note, color: C.mute }}>
                   {proposing === 'reassess'
                     ? 'Ajan projenin şimdiki hâline bakıp ortamı güncelliyor…'
-                    : 'Ajan şablonu seçip CLAUDE.md yazıyor; rol, skill, MCP ve hook seçiyor…'} ({proposeModel}, tek çağrı, ~10-60 sn)
+                    : 'Fikri ürün tanımına genişletiyor; tasarım dili, değerlendirme ölçütleri, CLAUDE.md ve skill/MCP seçiyor…'} (Opus 5.5 · high, tek çağrı, ~2-4 dk)
                 </span>
               )}
               {proposal && !proposing && (
                 <div style={{ fontFamily: F.ui, fontWeight: 200, fontSize: T.note, color: C.mute, lineHeight: 1.5 }}>
                   {proposal.mode === 'reassess' ? 'Yeniden değerlendirme · ' : ''}
                   Şablon: <b style={{ fontWeight: 800, color: C.ink }}>{templates.find(t => t.id === proposal.template)?.title || 'özel'}</b>
-                  {' · '}{proposal.model}{proposal.quotaPoints != null ? ` · kota ≈ %${proposal.quotaPoints.toFixed(4)}` : ''}
+                  {' · '}{proposal.model}{proposal.effort ? ` · ${proposal.effort}` : ''}{proposal.quotaPoints != null ? ` · kota ≈ %${proposal.quotaPoints.toFixed(4)}` : ''}
                   {proposal.dropped.length > 0 && (
-                    <div style={{ color: C.warn }}>Katalogda olmadığı için atlanan: {proposal.dropped.join(', ')}</div>
+                    <div style={{ color: C.warn }}>Atlanan: {proposal.dropped.join(', ')}</div>
                   )}
                 </div>
               )}
@@ -487,9 +536,10 @@ export default function RoomEnvTile({ id, width, height }) {
             <Column section={S.agents} badge={agents.length || null} why={why.agents}>
               <MdFilesEditor
                 items={agents} setItems={setAgents} errors={agentErrors} addLabel="+ Rol"
-                makeNew={(n) => ({ name: `rol-${n}`, content: `---\nname: rol-${n}\ndescription: "Ne zaman kullanılır — tek cümle"\nmodel: sonnet\n---\n\nSen bu projenin … uzmanısın.\n\n## Sorumluluklar\n- …\n` })}
-                placeholder={'---\nname: rol-adi\ndescription: "…"\nmodel: sonnet\n---\n\nRolün talimatları'}
-                emptyText="Projeyi geliştirecek ekip: bir ya da birden fazla rol. Fikir sütunundaki öneri bunları ve görev planını yazar; MultiAgent sütunu yalnız bu rollerle çalışır."
+                makeNew={(n) => ({ name: `rol-${n}`, content: `---\nname: rol-${n}\ndescription: "Ne zaman kullanılır — tek cümle"\nmodel: opus\neffort: high\n---\n\nSen bu projenin … uzmanısın.\n\n## Sorumluluklar\n- …\n` })}
+                placeholder={'---\nname: rol-adi\ndescription: "…"\nmodel: opus\neffort: high\n---\n\nRolün talimatları'}
+                renderExtra={(cur, update) => <AgentModelPicker content={cur.content} onChange={(content) => update({ content })} />}
+                emptyText="Üretici (ürünün tamamını tek oturumda yazar) ve değerlendirici (çalışan uygulamayı tarayıcıda test edip puanlar). Öneri ikisini de kurar; gövdeyi, modeli ve eforu buradan değiştirebilirsin."
               />
             </Column>
 

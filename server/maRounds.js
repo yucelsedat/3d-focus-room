@@ -164,7 +164,7 @@ export function directRoundSpec({ n, request, owner, checks, brief, stack = [] }
     stack,
     goal: roundGoal(request, checks),
     projectBrief: brief || '',
-    team: [{ role: owner.name, agentProfile: owner.name, model: owner.model || 'sonnet', tasks: [{ id: `R${n}-01`, text, dependsOn: [], owns: mentionedFiles(request) }] }],
+    team: [{ role: owner.name, agentProfile: owner.name, model: owner.model || 'opus', tasks: [{ id: `R${n}-01`, text, dependsOn: [], owns: mentionedFiles(request) }] }],
   }
 }
 
@@ -274,7 +274,7 @@ export function parseChangePlan(text, { n, agentNames, normalizePlan }) {
 // arayüz işi mantık ajanına gidiyordu). members: [{ name, model }].
 export function withIdleMembers(team, members) {
   const have = new Set(team.map(t => t.role))
-  return [...team, ...members.filter(a => !have.has(a.name)).map(a => ({ role: a.name, agentProfile: a.name, model: a.model || 'sonnet', tasks: [] }))]
+  return [...team, ...members.filter(a => !have.has(a.name)).map(a => ({ role: a.name, agentProfile: a.name, model: a.model || 'opus', tasks: [] }))]
 }
 
 // Planlanmış turun ham manifest'i (görevler ajana göre gruplanır). models: { ajan: model }.
@@ -287,6 +287,6 @@ export function teamRoundSpec({ n, plan, models, brief, stack = [] }) {
   }
   return {
     stack, goal: plan.goal, projectBrief: brief || '',
-    team: order.map(a => ({ role: a, agentProfile: a, model: models[a] || 'sonnet', tasks: byAgent.get(a) })),
+    team: order.map(a => ({ role: a, agentProfile: a, model: models[a] || 'opus', tasks: byAgent.get(a) })),
   }
 }

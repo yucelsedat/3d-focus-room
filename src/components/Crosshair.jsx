@@ -1,6 +1,10 @@
 import React from 'react'
+import { useStore } from '../store/useStore'
 
 export function Crosshair() {
+  const agentChatOpen = useStore(state => state.agentChatOpen)
+  const agentChatMinimized = useStore(state => state.agentChatMinimized)
+  if (agentChatOpen && !agentChatMinimized) return null
   return (
     <div style={styles.wrapper}>
       <div style={styles.crosshair}>+</div>

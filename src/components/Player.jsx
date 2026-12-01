@@ -69,6 +69,9 @@ function applyRingCollision(prev, nx, nz, hiddenSet, config, offset) {
 
 export function Player() {
   const activeModal        = useStore((state) => state.activeModal)
+  const agentChatOpen      = useStore((state) => state.agentChatOpen)
+  const agentChatMinimized = useStore((state) => state.agentChatMinimized)
+  const agentChatActive    = agentChatOpen && !agentChatMinimized
   const canvasEditorOpen   = useStore((state) => state.canvasEditorOpen)
   const hiddenWalls        = useStore((state) => state.hiddenWalls)
   const hiddenOuterWalls   = useStore((state) => state.hiddenOuterWalls)
@@ -136,7 +139,7 @@ export function Player() {
       (pressed) => {
         if (!pressed || isTyping() || teleporting.current) return
         const st = useStore.getState()
-        if (st.activeModal || st.roomModal || st.menuModal || st.canvasEditorOpen || st.notebookOpen) return
+        if (st.activeModal || (st.agentChatOpen && !st.agentChatMinimized) || st.roomModal || st.menuModal || st.canvasEditorOpen || st.notebookOpen) return
         // hoveredTile'ı duvarlar da yazıyor (id: 'wall-*' / 'outer-*').
         // Sadece zemin tile'ları sayısal id taşır — yalnızca onlara ışınlanılır.
         const tile = st.hoveredTile
@@ -158,7 +161,8 @@ export function Player() {
 
   useFrame((state, delta) => {
     // Defter açıkken sahne donuk: WASD/Space/Shift defterin tuşlarıyla çakışmasın
-    if (teleporting.current || isTyping() || useStore.getState().notebookOpen) {
+    const st = useStore.getState()
+    if (teleporting.current || isTyping() || st.notebookOpen || (st.agentChatOpen && !st.agentChatMinimized)) {
       // Oda geçişi sırasında bekleyen hedef artık geçersiz (başka odanın tile'ı)
       if (teleporting.current) pendingTeleport.current = null
       return
@@ -465,5 +469,5 @@ export function Player() {
   // Defter BİLEREK burada yok: enabled=false kontrolleri ayırır ve pointerlockchange
   // dinleyicisi de kalkar → kapanışta yeniden kilitlenince isLocked false kalır, fare
   // kamerayı döndürmez (imleç "donar"). Kilit açıkken fare zaten bir şey yapmıyor.
-  return <PointerLockControls enabled={!activeModal && !canvasEditorOpen} />
+  return <PointerLockControls enabled={!activeModal && !agentChatActive && !canvasEditorOpen} />
 }

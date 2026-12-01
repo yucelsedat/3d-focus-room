@@ -1,0 +1,154 @@
+[
+  {
+    "name": "VS Code · /home/sedat/projects/WEB/çiçek3d",
+    "totals": {
+      "requests": 66,
+      "input": 136,
+      "cacheWrite5m": 0,
+      "cacheWrite1h": 197210,
+      "cacheWrite": 197210,
+      "cacheRead": 8729074,
+      "output": 106369,
+      "thinking": 31375,
+      "processed": 9032789
+    },
+    "points": 0.36567536485507257,
+    "byModel": {
+      "claude-opus-5-5": {
+        "requests": 66,
+        "input": 136,
+        "cacheWrite": 197210,
+        "cacheRead": 8729074,
+        "output": 106369,
+        "points": 0.36567536485507257
+      }
+    },
+    "wallMs": 3721343,
+    "activeMs": 1638056,
+    "start": 1796045886596,
+    "end": 1796049607939,
+    "sessions": [
+      {
+        "file": "-home-sedat-projects-WEB--i-ek3d/1b69cb39-a989-4481-9d4d-41f6a20889b0.jsonl",
+        "requests": 66,
+        "points": 0.36567536485507257,
+        "prompt": "bana 3d çiçek tasarımları bul free ve onlardan gsap ve parallax bir çi"
+      }
+    ]
+  },
+  {
+    "name": "Agent Setups · oda 1796069762501 (5 klasör + tek atışlık çağrılar)",
+    "totals": {
+      "requests": 229,
+      "input": 462,
+      "cacheWrite5m": 692548,
+      "cacheWrite1h": 0,
+      "cacheWrite": 692548,
+      "cacheRead": 12369901,
+      "output": 272089,
+      "thinking": 96582,
+      "processed": 13335000
+    },
+    "points": 0.8269972419082235,
+    "byModel": {
+      "claude-opus-5-5": {
+        "requests": 161,
+        "input": 322,
+        "cacheWrite": 464030,
+        "cacheRead": 9507998,
+        "output": 205825,
+        "points": 0.6718493438405796
+      },
+      "claude-sonnet-5-5": {
+        "requests": 66,
+        "input": 132,
+        "cacheWrite": 204090,
+        "cacheRead": 2832516,
+        "output": 49194,
+        "points": 0.11743789806764417
+      },
+      "(tek atış) verify": {
+        "requests": 1,
+        "input": 6,
+        "cacheWrite": 13376,
+        "cacheRead": 28729,
+        "output": 1404,
+        "points": 0.000193
+      },
+      "(tek atış) roomenv-propose": {
+        "requests": 1,
+        "input": 2,
+        "cacheWrite": 11052,
+        "cacheRead": 658,
+        "output": 15666,
+        "points": 0.03751700000000002
+      }
+    },
+    "wallMs": 5427465,
+    "activeMs": 3807938,
+    "start": 1796069983379,
+    "end": 1796075410844,
+    "sessions": [
+      {
+        "file": "-home-sedat-projects-GAMES-focus-room-main-room-projects--worktrees-room-1796069762501-1796069775778-3D-01/fc680bef-f236-44a1-9303-783c291af337.jsonl",
+        "requests": 19,
+        "points": 0.1125192177536232,
+        "prompt": "# Görev (iterasyon 2/12) Rolün: threejs-specialist Görev: 3D sahne alt"
+      },
+      {
+        "file": "-home-sedat-projects-GAMES-focus-room-main-room-projects--worktrees-room-1796069762501-1796069775778-3D-02/51dee4e2-1218-4867-ae9c-a4aaabfd825b.jsonl",
+        "requests": 29,
+        "points": 0.13603851557971017,
+        "prompt": "# Görev (iterasyon 3/12) Rolün: threejs-specialist Görev: 3D çiçek mod"
+      },
+      {
+        "file": "-home-sedat-projects-GAMES-focus-room-main-room-projects--worktrees-room-1796069762501-1796069775778-AS-01/b296b365-410c-42bd-a590-0dcaaed5eda5.jsonl",
+        "requests": 10,
+        "points": 0.015137997561481396,
+        "prompt": "# Görev (iterasyon 2/12) Rolün: asset-curator Görev: Ücretsiz 3D çiçek"
+      },
+      {
+        "file": "-home-sedat-projects-GAMES-focus-room-main-room-projects--worktrees-room-1796069762501-1796069775778-AS-02/24048502-6abd-4ba7-95b9-84b9ecbeb3fc.jsonl",
+        "requests": 45,
+        "points": 0.08543834848297215,
+        "prompt": "# Görev (iterasyon 3/12) Rolün: asset-curator Görev: Gerçek çiçek foto"
+      },
+      {
+        "file": "-home-sedat-projects-GAMES-focus-room-main-room-projects-room-1796069762501/11b85016-eb33-4851-add2-88397fcfdf7d.jsonl",
+        "requests": 7,
+        "points": 0.007923095775162101,
+        "prompt": "# Görev (iterasyon 1/12) Rolün: web-frontend-expert Görev: Proje iskel"
+      },
+      {
+        "file": "-home-sedat-projects-GAMES-focus-room-main-room-projects-room-1796069762501/3f736b65-4b26-44db-b58d-db2bc02cde8e.jsonl",
+        "requests": 17,
+        "points": 0.09834689275362318,
+        "prompt": "# Görev (iterasyon 4/12) Rolün: web-frontend-expert Görev: Sanat yönet"
+      },
+      {
+        "file": "-home-sedat-projects-GAMES-focus-room-main-room-projects-room-1796069762501/79848b92-deca-471a-be83-5f5b91410640.jsonl",
+        "requests": 47,
+        "points": 0.218903027173913,
+        "prompt": "# Görev (iterasyon 5/12) Rolün: web-frontend-expert Görev: Hareket kor"
+      },
+      {
+        "file": "-home-sedat-projects-GAMES-focus-room-main-room-projects-room-1796069762501/7b8b9394-53cd-4ceb-b156-124500dcf6ee.jsonl",
+        "requests": 4,
+        "points": 0.008938456248028505,
+        "prompt": "# Görev (iterasyon 6/12) Rolün: asset-curator Görev: scripts/smoke.mjs"
+      },
+      {
+        "file": "-home-sedat-projects-GAMES-focus-room-main-room-projects-room-1796069762501/942be192-bc9d-42a0-bcf2-cfdc282caf45.jsonl",
+        "requests": 9,
+        "points": 0.01894968224637681,
+        "prompt": "# Görev (iterasyon 8/12) Rolün: code-reviewer Görev: Projeyi hedefe gö"
+      },
+      {
+        "file": "-home-sedat-projects-GAMES-focus-room-main-room-projects-room-1796069762501/a0fc9d7e-d6d0-4ae3-9231-eaa81ce4b43a.jsonl",
+        "requests": 40,
+        "points": 0.08709200833333333,
+        "prompt": "# Görev (iterasyon 7/12) Rolün: web-frontend-expert Görev: Görsel ince"
+      }
+    ]
+  }
+]

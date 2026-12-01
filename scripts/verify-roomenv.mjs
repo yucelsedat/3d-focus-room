@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import * as RoomEnv from '../server/roomEnv.js'
+import * as Harness from '../server/harness.js'
 import * as Spawn from '../server/sessions/spawnProfiles.js'
 import { applyHookPreset, applyPresetSelection, HOOK_PRESETS } from '../src/utils/roomEnv.js'
 import { ROOMENV_TEMPLATES } from '../server/roomEnvTemplates.js'
@@ -185,7 +186,8 @@ test('fikir ortam kaydına girer ve geri okunur', () => {
 test('önerici spawn: araçsız, MCP\'siz, izole, sistem yönergesi ekli', () => {
   const { args } = Spawn.oneShot('roomenv-propose', { systemPrompt: RoomEnv.PROPOSE_SYSTEM, prompt: 'p' }, { mcpArgs: () => ['--strict-mcp-config'], permissionArgs: () => [] })
   assert.equal(args[args.indexOf('--tools') + 1], '')
-  assert.equal(args[args.indexOf('--model') + 1], 'sonnet')
+  assert.equal(args[args.indexOf('--model') + 1], 'opus')     // kullanıcı kararı 2026-11-30: Opus 5.5 + high
+  assert.equal(args[args.indexOf('--effort') + 1], 'high')
   assert.ok(args.includes('--strict-mcp-config'))
   assert.equal(args[args.indexOf('--setting-sources') + 1], 'project,local')
   assert.equal(args.at(-1), 'p')
@@ -200,7 +202,7 @@ test('ajan profilleri: yazılır/okunur; agents verilmezse klasöre dokunulmaz; 
   assert.equal(v.ok, true, v.errors.join())
   RoomEnv.writeEnv(room, v, { skillCatalog, containerDir: container })
   const f = fs.readFileSync(path.join(room, '.claude', 'agents', 'gorsel-tasarimci.md'), 'utf8')
-  assert.ok(f.startsWith('---\nname: gorsel-tasarimci\ndescription: "Görsel \\"şölen\\" işleri"\nmodel: opus\n---'))
+  assert.ok(f.startsWith('---\nname: gorsel-tasarimci\ndescription: "Görsel \\"şölen\\" işleri"\nmodel: opus\neffort: high\n---'))
   assert.deepEqual(RoomEnv.readEnv(room).agents.map(a => a.name), ['gorsel-tasarimci'])
   v = RoomEnv.validatePayload(base, { skillCatalog, mcpCatalog })
   assert.equal(v.agents, null)
@@ -212,17 +214,6 @@ test('ajan profilleri: yazılır/okunur; agents verilmezse klasöre dokunulmaz; 
   v = RoomEnv.validatePayload({ ...base, agents: [] }, { skillCatalog, mcpCatalog })
   RoomEnv.writeEnv(room, v, { skillCatalog, containerDir: container })
   assert.deepEqual(fs.readdirSync(path.join(room, '.claude', 'agents')), [], 'boş liste = hepsi silinir')
-})
-
-test('öneri: ajan adı temizlenir, model varsayılanı sonnet, frontmatter kurulur, gövdesiz düşer', () => {
-  const out = RoomEnv.parseProposal(JSON.stringify({ claudeMd: '# x', agents: [
-    { name: 'Görsel Tasarımcı', description: 'animasyon', model: 'gpt-9', body: 'Sen bir tasarımcısın.' },
-    { name: 'görsel-tasarımcı', body: 'tekrar' }, { name: 'gövdesiz', body: '' },
-  ] }), catalogs)
-  assert.deepEqual(out.agents.map(a => a.name), ['gorsel-tasarimci'])
-  assert.ok(out.agents[0].content.includes('model: sonnet'))
-  assert.equal(RoomEnv.agentBody(out.agents[0].content), 'Sen bir tasarımcısın.')
-  assert.ok(out.dropped.includes('ajan: görsel-tasarımcı'))
 })
 
 test('proje anlık görüntüsü: gürültü klasörleri hariç, boyutlu, package.json dahil, sınırlı', () => {
@@ -241,8 +232,9 @@ test('proje anlık görüntüsü: gürültü klasörleri hariç, boyutlu, packag
 test('yeniden değerlendirme prompt\'u mevcut ortamı ve dosyaları içerir; yeni modda içermez', () => {
   const current = { claudeMd: '# ESKİ-TALİMAT', rules: [], agents: [{ name: 'r1', content: 'ROL-İÇERİK' }], mcp: ['context7'], skills: [], settings: '' }
   const project = { files: ['app.js (2 KB)'], total: 1, truncated: false, packageJson: '{"name":"cicek"}', readme: null }
-  const p = RoomEnv.buildProposePrompt({ idea: 'çiçekçi', ...catalogs, globalAgents: [{ name: 'generalist-developer', description: 'genel' }], mode: 'reassess', current, project })
-  for (const frag of ['YENİDEN DEĞERLENDİRME', '# ESKİ-TALİMAT', 'ROL-İÇERİK', 'app.js (2 KB)', '"name":"cicek"', 'MCP: context7', 'generalist-developer: genel']) assert.ok(p.includes(frag), frag)
+  const p = RoomEnv.buildProposePrompt({ idea: 'çiçekçi', ...catalogs, mode: 'reassess', current: { ...current, plan: { mode: 'harness', spec: 'ESKİ-TANIM' } }, project })
+  for (const frag of ['YENİDEN DEĞERLENDİRME', '# ESKİ-TALİMAT', 'ESKİ-TANIM', 'app.js (2 KB)', '"name":"cicek"', 'MCP: context7']) assert.ok(p.includes(frag), frag)
+  assert.ok(!p.includes('ROL-İÇERİK'), 'roller planlayıcıya verilmez (sistem kurar)')
   const pn = RoomEnv.buildProposePrompt({ idea: 'çiçekçi', ...catalogs, current, project })
   assert.ok(!pn.includes('YENİDEN DEĞERLENDİRME'))
 })
@@ -291,6 +283,125 @@ test('roomEnv: skill yoksa slash kapalı; tile anahtarı skill\'i açıkça kapa
   ;({ args } = Spawn.persistent({ tile: 'roomsession', settings: {}, roomEnv: { ...base, skills: true } }, ctx))
   assert.ok(!args.includes('--disable-slash-commands'))
   assert.ok(!args.includes('--tools'), 'kısıtsız oturuma --tools eklenmez')
+})
+
+console.log('isabet: görev bazlı skill/MCP + görsel inceleme (2026-11-30)')
+const BUILTIN = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'server', 'builtin-skills')
+const skillCatalogB = RoomEnv.listSkills({ userSkillsRoot: userSkills, pluginsFile, builtinRoot: BUILTIN })
+const catalogsB = { ...catalogs, skillCatalog: skillCatalogB }
+
+test('katalog: yerleşik gorsel-inceleme skill\'i en önde, açıklamasıyla', () => {
+  assert.equal(skillCatalogB[0].id, 'builtin:gorsel-inceleme')
+  assert.equal(skillCatalogB[0].dir, 'gorsel-inceleme')
+  assert.equal(skillCatalogB[0].source, 'Focus Room')
+  assert.ok(skillCatalogB[0].description.length > 100 && skillCatalogB[0].description.includes('Chrome'))
+  assert.ok(fs.existsSync(path.join(skillCatalogB[0].src, 'shot.mjs')))
+})
+
+test('kayıt: görev skill/MCP\'si yalnız ortamda seçili olanlardan; eski plan (alansız) bozulmaz', () => {
+  const plan = { goal: 'g', tasks: [{ id: 'A-01', agent: 'dev', text: 't', skills: ['user:alpha', 'plugin:p2:design'], mcp: ['context7', 'exa'] }, { id: 'A-02', agent: 'dev', text: 'eski' }] }
+  const v = RoomEnv.validatePayload({ idea: 'x', claudeMd: '# P', rules: [], mcp: ['context7'], skills: ['user:alpha'],
+    agents: [{ name: 'dev', content: RoomEnv.agentFile({ name: 'dev', body: 'b' }) }], plan }, { skillCatalog: skillCatalogB, mcpCatalog })
+  assert.equal(v.ok, true, v.errors.join())
+  assert.deepEqual(v.plan.tasks[0].skills, ['user:alpha'])
+  assert.deepEqual(v.plan.tasks[0].mcp, ['context7'])
+  assert.deepEqual([v.plan.tasks[1].skills, v.plan.tasks[1].mcp], [[], []])
+})
+
+console.log('planlayıcı → üretici → değerlendirici (2026-12-01)')
+const harnessProposal = (plan = {}, extra = {}) => JSON.stringify({
+  claudeMd: '# Çiçek sitesi', mcp: ['context7', 'exa', 'uydurma'], skills: ['plugin:p2:design', 'user:alpha'],
+  agents: [{ name: 'motion', body: 'yok sayılır' }],
+  plan: { stack: ['Vite', 'Three.js'], spec: '## Genel bakış\nÇiçek sitesi…', criteria: [
+    { id: 'tasarim', name: 'Tasarım kalitesi', description: 'bütünlük', threshold: 8 },
+    { name: 'Özgünlük!', description: 'şablon değil', threshold: 42 },
+    { id: 'x', name: '', description: 'adsız düşer' },
+  ], ...plan },
+  why: { plan: 'iddialı kapsam' },
+  ...extra,
+})
+
+test('öneri: plan = ürün tanımı + ölçütler; roller sistemce (üretici + değerlendirici, opus + high)', () => {
+  const out = RoomEnv.parseProposal(harnessProposal(), { ...catalogsB, idea: 'çiçek web sitesi' })
+  assert.equal(out.plan.mode, 'harness')
+  assert.ok(out.plan.spec.startsWith('## Genel bakış'))
+  assert.deepEqual(out.plan.criteria.map(c => [c.id, c.threshold]), [['tasarim', 8], ['ozgunluk', 7]], 'adsız düşer, eşik 1-10 dışı → 7, id Türkçe karaktersiz')
+  assert.ok(out.plan.goal.includes('Tasarım kalitesi ≥ 8/10'))
+  assert.deepEqual(out.agents.map(a => a.name), ['uretici', 'degerlendirici'])
+  for (const a of out.agents) assert.ok(a.content.includes('model: opus\neffort: high'))
+  assert.ok(RoomEnv.agentBody(out.agents[0].content).includes('TEK geliştiricisisin'))
+  assert.ok(RoomEnv.agentBody(out.agents[1].content).includes('ŞÜPHECİ'))
+  assert.equal(out.why.plan, 'iddialı kapsam')
+})
+
+test('öneri: skill/MCP katalogla süzülür, görsel projede gorsel-inceleme eklenir; MCP en fazla 3', () => {
+  const out = RoomEnv.parseProposal(harnessProposal(), { ...catalogsB, idea: 'çiçek web sitesi' })
+  assert.deepEqual(out.mcp, ['context7', 'exa'])
+  assert.ok(out.dropped.includes('MCP: uydurma'))
+  assert.ok(out.skills.includes('builtin:gorsel-inceleme') && out.skills.includes('plugin:p2:design'))
+  const cli = RoomEnv.parseProposal(harnessProposal({ stack: ['Node'] }), { ...catalogsB, idea: 'CSV dosyalarını birleştiren komut satırı aracı' })
+  assert.ok(!cli.skills.includes('builtin:gorsel-inceleme'))
+})
+
+test('öneri: tanımsız plan → null plan; 2\'den az geçerli ölçüt → kaynaktaki varsayılan set', () => {
+  assert.equal(RoomEnv.parseProposal(harnessProposal({ spec: '' }), { ...catalogsB, idea: 'site' }).plan, null)
+  const v = RoomEnv.parseProposal(harnessProposal({ criteria: [] }), { ...catalogsB, idea: 'çiçek web sitesi' })
+  assert.deepEqual(v.plan.criteria.map(c => c.id), Harness.VISUAL_CRITERIA.map(c => c.id))
+  const a = RoomEnv.parseProposal(harnessProposal({ criteria: [], stack: ['FastAPI'] }), { ...catalogsB, idea: 'stok takibi için REST servisi' })
+  assert.deepEqual(a.plan.criteria.map(c => c.id), Harness.APP_CRITERIA.map(c => c.id))
+})
+
+test('yeniden değerlendirme: kullanıcının düzenlediği üretici korunur', () => {
+  const mine = { name: 'uretici', content: RoomEnv.agentFile({ name: 'uretici', model: 'sonnet', body: 'benim gövdem' }) }
+  const out = RoomEnv.parseProposal(harnessProposal(), { ...catalogsB, idea: 'site', keepAgents: [mine, { name: 'baska', content: 'x' }] })
+  assert.equal(out.agents[0], mine)
+  assert.equal(out.agents[1].name, 'degerlendirici')
+})
+
+test('kayıt: harness planı tanım/ölçütleriyle saklanır; eski görev planı yolu bozulmaz', () => {
+  const plan = RoomEnv.parseProposal(harnessProposal(), { ...catalogsB, idea: 'site' }).plan
+  const v = RoomEnv.validatePayload({ idea: 'x', claudeMd: '# P', rules: [], mcp: [], skills: [], agents: RoomEnv.harnessAgents(), plan }, { skillCatalog: skillCatalogB, mcpCatalog })
+  assert.equal(v.ok, true, v.errors.join())
+  assert.equal(v.plan.mode, 'harness')
+  assert.equal(v.plan.spec, plan.spec)
+  assert.deepEqual(v.plan.criteria, plan.criteria)
+})
+
+test('planlayıcı yönergesi: ürün tanımı üst düzey, ayrıntılı görev ve rol yok; tasarım rehberi isteme girer', () => {
+  for (const frag of ['ÜRÜN TANIMINA', 'AYRINTILI UYGULAMA YAZMA', 'varlık hazırlama araçları', 'Ajan rolü YAZMA', 'Tasarım dili', 'Özgünlük']) assert.ok(RoomEnv.PROPOSE_SYSTEM.includes(frag), frag)
+  for (const gone of ['dependsOn', 'Model dağıtımı', 'en fazla 9 görev']) assert.ok(!RoomEnv.PROPOSE_SYSTEM.includes(gone), gone)
+  const p = RoomEnv.buildProposePrompt({ idea: 'x', ...catalogsB, designGuide: 'CESUR TİPOGRAFİ' })
+  assert.ok(p.includes('"criteria"') && p.includes('"spec"') && !p.includes('"tasks"'))
+  assert.ok(p.includes('## Tasarım rehberi') && p.includes('CESUR TİPOGRAFİ'))
+  assert.ok(!RoomEnv.buildProposePrompt({ idea: 'x', ...catalogsB }).includes('## Tasarım rehberi'))
+})
+
+test('değerlendirme: geçti/kaldı puanlardan hesaplanır (modelin beyanından değil); eksik puan → geçersiz', () => {
+  const cr = Harness.normalizeCriteria([{ id: 'a', name: 'A', description: 'x', threshold: 7 }, { id: 'b', name: 'B', description: 'y', threshold: 6 }])
+  const text = 'Notlar…\n```json\n{"scores":{"a":1,"b":1}}\n```\nSon:\n```json\n{"scores":{"a":8,"b":5},"pass":true,"findings":[{"severity":"cok","criterion":"b","text":"menü açılmıyor"}],"summary":"iyi ama"}\n```'
+  const ev = Harness.parseEvaluation(text, cr)
+  assert.deepEqual(ev.scores, { a: 8, b: 5 }, 'son JSON bloğu')
+  assert.equal(ev.pass, false)
+  assert.deepEqual(ev.failing, ['b'])
+  assert.equal(ev.findings[0].severity, 'onemli', 'bilinmeyen ağırlık → önemli')
+  assert.equal(ev.scoreLine, 'A 8/7 · B 5/6')
+  assert.equal(Harness.parseEvaluation('{"scores":{"a":9}}', cr), null)
+  assert.equal(Harness.parseEvaluation('JSON yok', cr), null)
+  const md = Harness.qaMarkdown({ round: 2, ev, criteria: cr, url: 'http://x/' })
+  assert.ok(md.includes('| B | 5 | 6 | **KALDI** |') && md.includes('**Önemli** [b]: menü açılmıyor') && md.includes('BAŞARISIZ'))
+})
+
+test('tur yönergeleri: üretici 1. tur tanımı okur, sonraki tur raporu + iyileştir/geç kararı; değerlendirici URL ve şema', () => {
+  const p1 = Harness.generatorPrompt({ round: 1, maxRounds: 3, idea: 'çiçek', skills: ['frontend-design'], mcp: ['exa'], mcpHints: { exa: 'web araması' } })
+  assert.ok(p1.includes(Harness.SPEC_FILE) && p1.includes('"frontend-design"') && p1.includes('exa (web araması)') && p1.includes('init.sh'))
+  assert.ok(!p1.includes('GB RAM'))
+  const pm = Harness.generatorPrompt({ round: 1, maxRounds: 3, skills: [], mcp: [], machine: { ramGb: 7, cpus: 4 } })
+  assert.ok(pm.includes('7 GB RAM, 4 çekirdek') && pm.includes('rembg'))
+  const p2 = Harness.generatorPrompt({ round: 2, maxRounds: 3, prevQa: { scoreLine: 'A 5/7', pass: false, failing: ['a'] }, skills: [], mcp: [] })
+  assert.ok(p2.includes(Harness.qaFile(1)) && p2.includes('İYİLEŞTİR') && p2.includes('GEÇ') && p2.includes('eşik altı: a'))
+  const cr = Harness.VISUAL_CRITERIA
+  const e = Harness.evaluatorPrompt({ round: 2, maxRounds: 3, url: 'http://127.0.0.1:9/', criteria: cr, prevQaPath: Harness.qaFile(1) })
+  assert.ok(e.includes('http://127.0.0.1:9/') && e.includes('"tasarim": <1-10>') && e.includes(Harness.qaFile(1)) && e.includes('390×844'))
 })
 
 fs.rmSync(tmp, { recursive: true, force: true })

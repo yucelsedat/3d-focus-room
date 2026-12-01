@@ -16,13 +16,16 @@ import { getGifFrames } from './server/gifFrames.js';
 import * as Quota from './server/quotaLedger.js';
 // Aşama 2: tüm claude spawn argv/env'leri tek kaynaktan (server/sessions/spawnProfiles.js).
 import * as Spawn from './server/sessions/spawnProfiles.js';
+import { killOrphanSessionsIn } from './server/sessions/orphans.js';
 import { cliModel, VERIFY_MODEL, PARTIAL_STREAM_TILES } from './server/sessions/spawnProfiles.js';
 import { libIdsIn, registerLibraryRoutes, sweepRoomBooks } from './server/library.js';
 import * as maGit from './server/maGit.js';
 import * as RoomEnv from './server/roomEnv.js';
 import * as Rounds from './server/maRounds.js';
+import * as Harness from './server/harness.js';
+import { startApp, playwrightMcpServer } from './server/harnessApp.js';
 import { ROOMENV_TEMPLATES } from './server/roomEnvTemplates.js';
-import { HOOK_PRESETS } from './src/utils/roomEnv.js';
+import { HOOK_PRESETS, agentModelOf, agentEffortOf, AGENT_MODELS, DEFAULT_AGENT_MODEL } from './src/utils/roomEnv.js';
 import { normalizeTaskGraph, pickWave } from './server/maGraph.js';
 import { sanitizeTimeline, createEmptyTimeline, sanitizeTimelineName, noteToText, itemAssetUrls, TL_LIMITS } from './src/utils/timelineModel.js';
 import { normalizeEffortSetting, isEffortLevel } from './src/utils/effort.js';
@@ -2563,8 +2566,9 @@ function userLine(text) {
 }
 
 class PersistentSession {
-  constructor(key, { settings, cwd, sys, maxTurns, tools, maxBudgetUsd, ttl }) {
+  constructor(key, { settings, cwd, sys, maxTurns, tools, maxBudgetUsd, ttl, mcpExtra }) {
     this.key = key
+    this.mcpExtra = mcpExtra || null         // odanın MCP'lerine eklenecek sunucular ({ad: tanım}) — değerlendiricinin Playwright'ı
     this.ttl = ttl || null                   // oturuma özel cache TTL ('default'|'1h'|'5m'); yoksa tile varsayılanı
     this.settings = { ...settings }          // { sessionId, model, effort, permissionMode }
     this.cwd = cwd || process.cwd()
@@ -2608,13 +2612,14 @@ class PersistentSession {
 
   _spawn() {
     const tile = this.key.split(':')[0]
+    if (tile === 'roomsession' || tile === 'multiagent') killOrphanSessionsIn(this.cwd)
     // Aşama 2: argv + env (model, MCP profili, partial stream, sys, tool kısıtı,
     // bütçe, izin modu, --resume, efor, cache TTL) spawnProfiles.persistent'te.
     // Oda proje ortamı: oda tile'ları (roomsession/multiagent) odanın kendi CLAUDE.md /
     // MCP / skill / hook'larıyla koşar. Ortam her spawn'da diskten taze okunur → ortam
     // kaydı sonrası respawn (evictRoomSessions) yeni ayarları alır. Kapı (requireRoomEnv)
     // ortamsız başlatmayı zaten engeller; yine de null ise eski profil.
-    const roomEnv = (tile === 'roomsession' || tile === 'multiagent') ? roomEnvSpawn(roomIdForCwd(this.cwd)) : null
+    const roomEnv = (tile === 'roomsession' || tile === 'multiagent') ? roomEnvSpawn(roomIdForCwd(this.cwd), this.mcpExtra) : null
     const { args: a, env: envOverrides } = Spawn.persistent({
       tile, settings: this.settings, sys: this.sys, maxTurns: this.maxTurns,
       tools: this.tools, maxBudgetUsd: this.maxBudgetUsd, sessionId: this.sessionId,
@@ -3162,7 +3167,9 @@ const PLUGINS_FILE = path.join(os.homedir(), '.claude', 'plugins', 'installed_pl
 function readGlobalClaudeCfg() {
   try { return JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8')) } catch { return {} }
 }
-const roomSkillCatalog = () => RoomEnv.listSkills({ userSkillsRoot: USER_SKILLS_ROOT, pluginsFile: PLUGINS_FILE })
+// Focus Room'un kendi skill'leri (ör. gorsel-inceleme: gerçek Chrome'da ekran görüntüsü paftası).
+const BUILTIN_SKILLS_ROOT = path.join(__dirname, 'server', 'builtin-skills')
+const roomSkillCatalog = () => RoomEnv.listSkills({ userSkillsRoot: USER_SKILLS_ROOT, pluginsFile: PLUGINS_FILE, builtinRoot: BUILTIN_SKILLS_ROOT })
 const roomMcpCatalog = () => RoomEnv.listMcpServers(readGlobalClaudeCfg())
 
 // cwd → oda kimliği: room-projects/<oda>/… ya da görev worktree'si
@@ -3171,14 +3178,16 @@ const roomIdForCwd = (cwd) => RoomEnv.roomIdForCwd(ROOM_PROJECTS_ROOT, cwd)
 
 // Spawn için oda ortamı: { mcpArgs, skills, mcp } ya da null (oda yok / ortam hazır değil).
 // MCP anahtarları ~/.claude.json'dan geçici dosyaya (0600) yazılır; odaya asla.
-function roomEnvSpawn(roomId) {
+function roomEnvSpawn(roomId, extra = null) {
   if (!roomId) return null
   const info = RoomEnv.spawnInfo(roomProjectDir(roomId))
   if (!info) return null
-  const { mcpServers, count } = RoomEnv.buildMcpConfig(info.mcp, readGlobalClaudeCfg())
+  const built = RoomEnv.buildMcpConfig(info.mcp, readGlobalClaudeCfg())
+  const mcpServers = { ...built.mcpServers, ...(extra || {}) }
+  const count = Object.keys(mcpServers).length
   const mcpArgs = ['--strict-mcp-config']
   if (count) {
-    const p = path.join(os.tmpdir(), `focus-room-roomenv-${String(roomId).replace(/[^\w-]/g, '_')}-mcp.json`)
+    const p = path.join(os.tmpdir(), `focus-room-roomenv-${String(roomId).replace(/[^\w-]/g, '_')}${extra ? '-' + Object.keys(extra).join('-') : ''}-mcp.json`)
     fs.writeFileSync(p, JSON.stringify({ mcpServers }), { mode: 0o600 })
     mcpArgs.push('--mcp-config', p)
   }
@@ -4223,6 +4232,8 @@ function makeTurnSink(getClientSink, tag = null) {
   let failure = null   // API-düzeyi hata (limit vb.) — tur "başarılı" sayılmamalı
   let usage = null     // turun result olayındaki token kullanımı (muhasebe için)
   let quota = null     // Aşama 1: PersistentSession'ın result'a iliştirdiği tur kaydı (ev.quota)
+  let gotResult = false // CLI 'result' olayı geldi mi — gelmediyse tur yarıda kalmıştır
+  const tools = { skills: new Set(), mcp: new Set() }   // turda çağrılan skill'ler ve MCP sunucuları
   const sink = {
     setHeader() {}, flushHeaders() {},
     write(chunk) {
@@ -4237,8 +4248,17 @@ function makeTurnSink(getClientSink, tag = null) {
             const t = (ev.message?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ')
             if (ev.message?.model === '<synthetic>') failure = t || 'API hatası (synthetic yanıt)'
             else if (t) summary = t
+            for (const b of ev.message?.content || []) {
+              if (b?.type !== 'tool_use') continue
+              if (b.name === 'Skill' && (b.input?.skill || b.input?.name)) tools.skills.add(String(b.input.skill || b.input.name))
+              else if (String(b.name).startsWith('mcp__')) tools.mcp.add(String(b.name).split('__')[1])
+            }
           }
+          // Süreç tur ortasında kapandı (_onClose → _emitError): tur başarısızdır. Önceden bu
+          // olay yok sayılıyordu → görev boş çıktıyla "done" oluyordu (çiçek koşusu 2, VARLIK-02).
+          if (ev.type === 'error') failure = failure || String(ev.message || 'oturum hatası').slice(0, 200)
           if (ev.type === 'result') {
+            gotResult = true
             if (ev.usage) usage = ev.usage
             if (ev.quota) quota = ev.quota
             if (ev.is_error || (ev.subtype && ev.subtype !== 'success')) {
@@ -4254,7 +4274,10 @@ function makeTurnSink(getClientSink, tag = null) {
     end() { resolveDone() },
     on() {},
   }
-  return { sink, done: done.then(() => ({ summary, failure, usage, quota })) }
+  return { sink, done: done.then(() => ({
+    summary, usage, quota, tools: { skills: [...tools.skills], mcp: [...tools.mcp] },
+    failure: failure || (gotResult ? null : 'tur sonuç olayı gelmeden bitti (süreç kapandı ya da kesildi)'),
+  })) }
 }
 
 // Tek mediaId için tekil otonom loop sürücüsü (PersistentSession desenine analog).
@@ -4512,17 +4535,22 @@ const AGENTS_DIR = path.join(__dirname, '.claude', 'agents')
 // Bütçe freni: bir multiagent projesinin toplam üretim (output) token tavanı.
 // Output, hem API maliyetinde hem abonelik limitinde en ağır kalemdir; maxIterations
 // bu tavanı aşan tek bir azgın worker'ı durduramaz — bu sabit ikinci sigortadır.
-const MA_MAX_OUTPUT_TOKENS = 200_000
+const MA_MAX_OUTPUT_TOKENS_BASE = 200_000
+const MA_MAX_OUTPUT_TOKENS_HEAVY = 500_000
 // İşlenen TOPLAM token tavanı (input+cacheWrite+cacheRead+output). Kullanıcının
 // derdi dolar değil oturum penceresi: cacheRead de pencereyi tüketir (plan.md).
 // Referans: düzeltme öncesi basit iş 2.73M yakmıştı; sağlıklı koşu 150-250K bandında.
-const MA_MAX_TOTAL_TOKENS = 1_500_000
+const MA_MAX_TOTAL_TOKENS_BASE = 1_500_000
+const MA_MAX_TOTAL_TOKENS_HEAVY = 10_000_000
 // Worker'ların built-in tool seti: Task (alt-ajan çarpanı), WebSearch/WebFetch
 // (bağlam şişirici) bilinçli olarak dışarıda (plan.md P2-B).
 const MA_WORKER_TOOLS = 'Read,Edit,Write,Bash,Glob,Grep'
 // Spawn başına sert $ tavanı — tek görev turu bunun çok altında kalır; aşan tur
 // kaçaktır ve CLI tarafında kesilir (loop hatayı yakalar, recall korunur).
 const MA_WORKER_BUDGET_USD = 1.5
+// Opus/Fable worker: aynı görev ~3-5× pahalı + görsel inceleme görevi görüntü okur.
+// (VS Code'daki tüm çiçek projesi API karşılığı ~$5.5 tuttu.) Kaçak koşu sigortası olarak kalır.
+const MA_WORKER_BUDGET_USD_HEAVY = 10
 
 // .claude/agents/<name>.md profilini oku: frontmatter'dan model, gövde system prompt.
 // Ad, path traversal'a karşı [a-zA-Z0-9_-] ile sınırlanır.
@@ -4535,15 +4563,17 @@ function readAgentProfile(name, roomId = null) {
   let raw, source = 'global'
   if (roomId) { try { raw = fs.readFileSync(path.join(roomAgentsDir(roomId), `${safe}.md`), 'utf8'); source = 'oda' } catch {} }
   if (raw == null) { try { raw = fs.readFileSync(path.join(AGENTS_DIR, `${safe}.md`), 'utf8') } catch { return null } }
-  let body = raw, model = null
+  let body = raw, model = null, effort = null
   const fm = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/)
   if (fm) {
     body = raw.slice(fm[0].length)
     const mm = fm[1].match(/^model:\s*(\S+)/m)
-    if (mm) model = mm[1]
+    if (mm) model = mm[1].replace(/["']/g, '')
+    const em = fm[1].match(/^effort:\s*(\S+)/m)
+    if (em && isEffortLevel(em[1].replace(/["']/g, ''))) effort = em[1].replace(/["']/g, '')
   }
   body = body.trim()
-  return body ? { name: safe, model, body, source } : null
+  return body ? { name: safe, model, effort, body, source } : null
 }
 
 function listAgentProfiles(roomId = null) {
@@ -4590,6 +4620,12 @@ function assignTaskIds(team) {
   return normalizeTaskGraph(team).team
 }
 
+function workerModel(m) {
+  const v = String(m || '').trim().replace(/["']/g, '').toLowerCase()
+  return AGENT_MODELS.includes(v) || /^claude-[a-z0-9.-]+$/.test(v) ? v : DEFAULT_AGENT_MODEL
+}
+const isHeavyModel = (m) => /opus|fable/.test(String(m || ''))
+
 // Architect çıktısından manifesti güvenli parse et; geçersiz/eksikse null (güvenli taraf).
 function parseManifest(text) {
   const m = String(text || '').match(/\{[\s\S]*\}/)
@@ -4600,9 +4636,10 @@ function parseManifest(text) {
   const team = j.team.map(t => ({
     role: String(t?.role || '').trim(),
     agentProfile: String(t?.agentProfile || '').trim(),
-    // Model kelepçesi: worker'lar yalnız sonnet/haiku olabilir — mimar yanlışlıkla
-    // opus atarsa maliyet patlar (opus ≈ 5x sonnet).
-    model: ['sonnet', 'haiku'].includes(String(t?.model || '').trim()) ? String(t.model).trim() : 'sonnet',
+    // Model: kullanıcı kararı (2026-11-30, VS Code karşılaştırması) — varsayılan Opus 5.5;
+    // rol profilinde sonnet/haiku/fable ya da tam model kimliği seçilebilir. Eski kelepçe
+    // (yalnız sonnet/haiku) maliyet içindi; kaliteyi düşürdüğü ölçüldü.
+    model: workerModel(t?.model),
     // Görev: string (eski format) veya { id, text, dependsOn, owns } (paralel format).
     tasks: Array.isArray(t?.tasks)
       ? t.tasks.filter(x => (typeof x === 'string' ? x.trim() : x && typeof x === 'object' && String(x.text || '').trim()))
@@ -4650,7 +4687,7 @@ function directManifest(idea) {
   const team = [{
     role: 'gelistirici',
     agentProfile: profileName,
-    model: 'sonnet',
+    model: DEFAULT_AGENT_MODEL,
     tasks: [`Fikri tek seferde, eksiksiz ve çalışır durumda inşa et: ${idea}`],
   }]
   assignTaskIds(team)
@@ -4681,7 +4718,9 @@ class MultiAgentRunner extends LoopRunner {
     rec.manifestHash = mHash
     rec.tasks = []
     for (const m of manifest.team) for (const t of m.tasks) {
-      rec.tasks.push({ id: t.id, role: m.role, task: t.text, status: 'pending', deps: t.deps, owns: t.owns || [] })
+      rec.tasks.push({ id: t.id, role: m.role, task: t.text, status: 'pending', deps: t.deps, owns: t.owns || [],
+        ...(t.skills?.length ? { skills: t.skills } : {}), ...(t.mcp?.length ? { mcp: t.mcp } : {}),
+        ...(t.model ? { model: t.model } : {}) })
     }
     rec.reviewDone = false
     rec.review = null
@@ -4769,21 +4808,27 @@ class MultiAgentRunner extends LoopRunner {
     if (!sessionPool.get(key)) {
       sys = `${profile.body}\n\nProje özeti: ${manifest.projectBrief || manifest.goal}\nÇalışma klasörün: ${cwd}. Tüm dosyaları bu klasörün içinde oluştur ve düzenle; dışına çıkma.`
     }
+    // Görev kaydı (":merge" çakışma çözümü aynı görevin modelini kullanır).
+    const tRec = taskId ? (rec.tasks || []).find(x => x.id === String(taskId).replace(/:merge$/, '')) : null
+    // Model: görev (önerici karmaşıklığa göre atadıysa) > manifest (rol profilinden) > profil > Opus.
+    // Efor: profil `effort:` > tile varsayılanı (high). Görev başına yeni oturum açıldığı için
+    // görevden göreve model değişebilir (resumeSameTask değilse süreç zaten tahliye edildi).
+    const model = workerModel(tRec?.model || member.model || profile.model || DEFAULT_AGENT_MODEL)
     const settings = {
       sessionId: rec.agentSessions[member.role] || null,
-      model: member.model || profile.model || 'sonnet',
-      effort: 'normal', permissionMode: 'bypassPermissions',
+      model,
+      effort: member.effort || profile.effort || 'normal', permissionMode: 'bypassPermissions',
     }
     // maxTurns: normal işi kesmeyecek kadar cömert, patolojik döngüyü (aynı dosyayı
     // defalarca baştan yazma) durduracak mekanik tavan — yalnız multiagent worker'da.
     // tools/maxBudgetUsd: plan.md P2 — tool tanım yükü ve kaçak koşu sigortası.
     const sess = await this._ensureSession(key, {
       settings, cwd, sys,
-      maxTurns: manifest.direct ? 20 : 30,
+      maxTurns: manifest.direct ? 30 : 50,
       // Rol bazlı tool seti (Faz 2 İş 2.4): review gibi dar roller member.tools ile
       // daha da kısılır; varsayılan worker seti MA_WORKER_TOOLS.
       tools: member.tools || MA_WORKER_TOOLS,
-      maxBudgetUsd: MA_WORKER_BUDGET_USD,
+      maxBudgetUsd: isHeavyModel(model) ? MA_WORKER_BUDGET_USD_HEAVY : MA_WORKER_BUDGET_USD,
       ...(warm ? { ttl: 'default' } : {}),
     })
     const respawns0 = sess.respawns   // koşu-başı respawn muhasebesi (faz1 İş 1.4)
@@ -4791,6 +4836,14 @@ class MultiAgentRunner extends LoopRunner {
     let p = `# Görev (iterasyon ${iterNo}/${rec.maxIterations})\nRolün: ${member.role}\nGörev: ${task}\n`
     if (opts.owns?.length) {
       p += `\nBu görevin dosyaları (sahibi sensin): ${opts.owns.join(', ')}. Başka dosyaya ancak zorunluysa küçük Edit'le dokun.\n`
+    }
+    // Görev bazlı skill/MCP ataması (önerici seçti): ad vererek çağırt — yalnız "kullanılabilir"
+    // olmaları yetmiyordu (çiçek koşusu: frontend-design odadaydı, hiçbir worker çağırmadı).
+    if (tRec?.skills?.length) {
+      p += `\nBu görevin skill'leri: ${tRec.skills.map(x => `"${x}"`).join(', ')}. İşe başlamadan ÖNCE her birini Skill aracıyla çağır ve yönergelerini bu görevde uygula.\n`
+    }
+    if (tRec?.mcp?.length) {
+      p += `\nBu görevde çağıracağın MCP sunucuları: ${tRec.mcp.map(x => RoomEnv.MCP_HINTS[x] ? `${x} (${RoomEnv.MCP_HINTS[x]})` : x).join(', ')}. Araç şemaları ertelenmiş olabilir: önce ToolSearch ile sunucu adını ara, sonra aracı çağır.\n`
     }
     if (manifest.roundContext) {
       p += `\nÖnceki değişiklik turları (proje bu isteklerle bugünkü hâline geldi):\n${manifest.roundContext}\n`
@@ -4807,6 +4860,9 @@ class MultiAgentRunner extends LoopRunner {
       p += `\nSon doğrulamada eksik bulunanlar:\n${rec.lastCheck.remaining.map(r => `- ${r}`).join('\n')}\n`
     }
     p += `\nOtonom çalış: soru sorma, onay bekleme, AskUserQuestion/ExitPlanMode kullanma. Dosyaları doğrudan oluştur/düzenle; açıklama değil çalışan sonuç üret.`
+    // Arka plan işi tur bitince öldürülür ve sleep engelli (çiçek koşusu 2: rembg arka planda
+    // başlatıldı, beklenemedi, görev çıktısız bitti).
+    p += `\nUzun komutlar (indirme, arka plan kırpma, model işleme, build): ÖN PLANDA çalıştır ve Bash timeout'unu gerektiği kadar yükselt (en fazla 600000 ms); iş çoksa parçalara böl. Komutu arka plana (run_in_background, &, nohup) ATMA — tur bitince arka plan işleri durdurulur ve çıktısı kaybolur. Görevin dosyaları diskte oluşmadan bitirme.`
     // Token disiplini: output token en pahalı kalem (matbaa vakası: tek worker 63k
     // output — style.css iki kez baştan yazılmıştı). Tek-sahip kuralı: plan.md P1-A.
     p += `\nMaliyet disiplini: SADECE bu görevin kapsamındaki dosyalara dokun. Bir dosyayı baştan yazmayı (full-file write) en fazla BİR kez yap: dosya zaten varsa asla yeniden yazma, Edit ile hedefli değişiklik yap. Başka rolün sahibi olduğu dosyayı yeniden yazma; gerekiyorsa küçük Edit'le düzelt. Dosya içeriğini yanıtında tekrarlama. Bittiğinde ne yaptığını en fazla 2-3 cümleyle özetle.`
@@ -4819,6 +4875,10 @@ class MultiAgentRunner extends LoopRunner {
     const turn = await done
     addUsage(rec, turn.quota)
     rec.respawns = (rec.respawns || 0) + Math.max(0, sess.respawns - respawns0)
+    // İsabet ölçümü: görevin gerçekten çağırdığı skill/MCP'ler (atananlarla karşılaştırılır).
+    if (tRec && (turn.tools.skills.length || turn.tools.mcp.length)) {
+      tRec.used = { skills: [...new Set([...(tRec.used?.skills || []), ...turn.tools.skills])], mcp: [...new Set([...(tRec.used?.mcp || []), ...turn.tools.mcp])] }
+    }
     // Limit/API arızasında turu "başarılı" sayma: görev done işaretlenmez, loop
     // status=error ile durur, recall korunur → limit yenilenince devam edilir.
     if (turn.failure) throw new Error(`Worker turu başarısız (${member.role}): ${turn.failure}`)
@@ -4852,6 +4912,11 @@ class MultiAgentRunner extends LoopRunner {
     if (!this._budgetBase) this._budgetBase = { output: u.output || 0, processed }
     const outRun = (u.output || 0) - this._budgetBase.output
     const procRun = processed - this._budgetBase.processed
+    // Opus/Fable ekip: tavanlar ölçeklenir (high efor + görsel inceleme döngüsü; VS Code'daki
+    // tek Opus oturumu 106K çıktı / 9M işlenen tuttu). Kaçak koşu sigortası olarak kalırlar.
+    const heavy = this.spec.manifest.team.some(m => isHeavyModel(m.model) || (m.tasks || []).some(t => isHeavyModel(t?.model)))
+    const MA_MAX_OUTPUT_TOKENS = heavy ? MA_MAX_OUTPUT_TOKENS_HEAVY : MA_MAX_OUTPUT_TOKENS_BASE
+    const MA_MAX_TOTAL_TOKENS = heavy ? MA_MAX_TOTAL_TOKENS_HEAVY : MA_MAX_TOTAL_TOKENS_BASE
     const again = 'Koşu durduruldu — recall korunuyor; Başlat yeni bir bütçe penceresiyle kaldığı yerden devam eder.'
     if (outRun >= MA_MAX_OUTPUT_TOKENS) {
       throw new Error(`Token bütçe freni: bu başlatmada üretim ${outRun.toLocaleString('tr')} token tavanı aştı (${MA_MAX_OUTPUT_TOKENS.toLocaleString('tr')}). ${again}`)
@@ -4874,7 +4939,7 @@ class MultiAgentRunner extends LoopRunner {
       // Bash (kullanıcı kararı 2026-11-29, yakan top koşusu): Bash'siz inceleyici build/test
       // çalıştıramıyor, düzeltmesini doğrulayamıyordu ("komut çalıştıramıyorum").
       const summary = await this._workerTurn(rec,
-        { role: 'code-reviewer', agentProfile: 'code-reviewer', model: 'sonnet', tools: 'Read,Glob,Grep,Edit,Bash' },
+        { role: 'code-reviewer', agentProfile: 'code-reviewer', model: DEFAULT_AGENT_MODEL, tools: 'Read,Glob,Grep,Edit,Bash' },
         `Projeyi hedefe göre gözden geçir: "${this.spec.goal}". Bulduğun kritik hataları doğrudan ama Edit ile hedefli düzelt — dosyaları baştan yazma. Kritik olmayan iyileştirmeleri yalnız kısaca listele, uygulama.\nBash ile projenin kendi kontrol komutlarını çalıştırabilirsin (npm run build, npm test, varsa npm run smoke) — düzeltmeni bunlarla doğrula. Paket kurma (npm install) ve git komutu çalıştırma; sunucu başlattıysan PID ile kapat.${this._reviewDiff(rec)}`, iterNo, 'REVIEW')
       // İnceleyicinin düzeltmeleri trunk'ta commit'lensin (önceden commit'siz kalıyor,
       // orkestratör "git diff'i gözden geçir" diye ayrı bir kurtarma görevi açıyordu).
@@ -5050,6 +5115,18 @@ class MultiAgentRunner extends LoopRunner {
       return m
     })
 
+    // Dosya sahibi bir görev hiçbir değişiklik üretmediyse "done" sayma: bir kez daha dene,
+    // ikinci kez de boşsa koşuyu durdur (recall korunur). Çiçek koşusu 2: VARLIK-02 boş bitti,
+    // done işaretlendi, flowers.json hiç oluşmadı.
+    if (r.merged && r.unchanged && !conflictFiles.length && (t.owns || []).length) {
+      maGit.removeWorktree(this.dir, t.wt.path, t.wt.branch)
+      delete t.wt
+      t.emptyRuns = (t.emptyRuns || 0) + 1
+      save()
+      this._emit({ type: 'ma_task_empty', iteration: iterNo, role: t.role, taskId: t.id, attempt: t.emptyRuns })
+      if (t.emptyRuns >= 2) throw new Error(`Görev iki kez değişiklik üretmeden bitti (${t.id}) — dosyaları: ${t.owns.join(', ')}. Görev metnini netleştirip yeniden başlat.`)
+      return `[${t.role}] ${t.task} — değişiklik üretmeden bitti; görev bekleyene alındı, tekrar denenecek`
+    }
     if (r.merged) {
       maGit.removeWorktree(this.dir, t.wt.path, t.wt.branch)
       delete t.wt
@@ -5069,6 +5146,173 @@ class MultiAgentRunner extends LoopRunner {
       return `[${t.role}] ${t.task} — birleştirmede çakışma (${r.files.join(', ')}); sonraki turda çözülecek`
     }
     throw new Error(`Birleştirme başarısız (${t.id}): ${r.error || r.files.join(', ')} — worktree korunuyor: ${t.wt.path}`)
+  }
+}
+
+// ── Planlayıcı → Üretici → Değerlendirici (kaynak notları: server/harness.js) ────────────────
+// LoopRunner döngüsü aynen: iş turu = ÜRETİCİ (tek ajan, TEK SÜREKLİ oturum — turlar arasında
+// kapatılmaz, geri bildirim aynı bağlama gelir), doğrulama turu = DEĞERLENDİRİCİ (her tur TEMİZ
+// oturum; uygulamayı init.sh/statik sunucuyla açar, Playwright MCP ile kullanıcı gibi gezer,
+// ölçütlere puan verir). Ölçütlerden biri eşik altındaysa tur başarısız → rapor üreticiye döner.
+// Ekip planındaki görev/worktree/inceleme/token freni mekanizmaları burada YOK (kaynakta yok).
+const HARNESS_GEN_BUDGET_USD = 60    // spawn başına kaçak koşu sigortası — bizim seçimimiz
+const HARNESS_EVAL_BUDGET_USD = 15
+class HarnessRunner extends LoopRunner {
+  _sessionId() { return null }
+
+  // Bitiş: tur kaydı (Agent Setups rounds.json → onFinish) ve oturumların kapatılması.
+  async start() {
+    const wasRunning = this.running
+    await super.start()
+    const rec = readRecall(this.roomId, this.mediaId)
+    if (rec && (rec.status === 'met' || rec.status === 'maxed')) sessionPool.evictPrefix(`multiagent:${this.mediaId}:`)
+    if (!wasRunning && rec && this.onFinish) { try { this.onFinish(rec) } catch (e) { console.error('[harness] onFinish:', e.message) } }
+  }
+
+  // Havuz doluysa (POOL_BUSY) bekle — MultiAgentRunner'daki ile aynı.
+  async _ensureSession(key, opts) {
+    for (let i = 0; ; i++) {
+      try { return sessionPool.ensure(key, opts) }
+      catch (e) {
+        if (e.code !== 'POOL_BUSY' || i >= 60 || this.aborted) throw e
+        await new Promise(r => setTimeout(r, 5000))
+      }
+    }
+  }
+
+  _writeSpecFiles() {
+    const m = this.spec.manifest
+    const w = (rel, text) => {
+      const p = path.join(this.dir, rel)
+      fs.mkdirSync(path.dirname(p), { recursive: true })
+      fs.writeFileSync(p, text.endsWith('\n') ? text : `${text}\n`)
+    }
+    w(Harness.SPEC_FILE, `# Ürün tanımı\n\n${m.spec}`)
+    w(Harness.CRITERIA_FILE, Harness.criteriaMarkdown(m.criteria))
+  }
+
+  _envTools() {
+    const meta = RoomEnv.readMeta(this.dir) || {}
+    return { skills: meta.skillDirs || [], mcp: meta.mcp || [], mcpHints: RoomEnv.MCP_HINTS }
+  }
+
+  async _runTurn(sess, prompt, onInit) {
+    const { sink, done } = makeTurnSink(() => this.clientSink)
+    sess.send(sink, prompt, onInit ? { onInit } : undefined)
+    return done
+  }
+
+  async _workTurn(rec) {
+    const m = this.spec.manifest
+    const round = rec.iteration + 1
+    rec.harness = rec.harness || { rounds: [] }
+    rec.agentSessions = rec.agentSessions || {}
+    // Bu turun üretimi bitti ama değerlendirme altyapı hatasıyla düştüyse (limit vb.) yeniden
+    // başlatmada üretimi tekrarlama — doğrudan değerlendirmeye geç.
+    const done = rec.harness.rounds[round - 1]
+    if (done?.build && !done.eval) return `[${Harness.GENERATOR}] tur ${round}: ${done.build.summary}`
+    if (round === 1) this._writeSpecFiles()
+    if (!rec.baseCommit && maGit.ensureRepo(this.dir).managed) rec.baseCommit = maGit.snapshot(this.dir, 'focus-room: üretim başlangıcı')
+
+    const G = Harness.GENERATOR
+    const profile = readAgentProfile(G, this.roomId) || { body: Harness.GENERATOR_BODY, model: null, effort: null }
+    const key = `multiagent:${this.mediaId}:${G}`
+    const model = workerModel(profile.model || DEFAULT_AGENT_MODEL)
+    const sys = sessionPool.get(key) ? undefined
+      : `${profile.body}\n\nÇalışma klasörün: ${this.dir}. Tüm dosyaları bu klasörün içinde oluştur ve düzenle; dışına çıkma.`
+    const sess = await this._ensureSession(key, {
+      settings: { sessionId: rec.agentSessions[G] || null, model, effort: profile.effort || 'normal', permissionMode: 'bypassPermissions' },
+      cwd: this.dir, sys, tools: MA_WORKER_TOOLS, maxBudgetUsd: HARNESS_GEN_BUDGET_USD,
+      ttl: '1h',   // değerlendirme (~10 dk) sürerken önbellek düşmesin: sonraki tur aynı bağlamla sürer
+    })
+    const respawns0 = sess.respawns
+    const prev = rec.harness.rounds[round - 2]?.eval || null
+    const taskText = round === 1 ? 'Ürün tanımının tamamını uyguluyor' : `Tur ${round - 1} değerlendirmesindeki bulguları düzeltiyor`
+    this._emit({ type: 'ma_task', iteration: round, role: G, task: taskText, taskId: `URETIM-${round}` })
+    const turn = await this._runTurn(sess,
+      Harness.generatorPrompt({ round, maxRounds: rec.maxIterations, idea: m.projectBrief || '', prevQa: prev, ...this._envTools(),
+        machine: { ramGb: Math.round(os.totalmem() / 2 ** 30), cpus: os.cpus().length } }),
+      (sid) => { rec.agentSessions[G] = sid; writeRecall(this.roomId, this.mediaId, rec) })
+    addUsage(rec, turn.quota)
+    rec.respawns = (rec.respawns || 0) + Math.max(0, sess.respawns - respawns0)
+    if (turn.failure) throw new Error(`Üretici turu başarısız: ${turn.failure}`)
+    if (maGit.ensureRepo(this.dir).managed) maGit.snapshot(this.dir, `focus-room: üretim turu ${round}`)
+    rec.harness.rounds[round - 1] = { round, build: { summary: (turn.summary || '').slice(0, 800), at: new Date().toISOString() } }
+    writeRecall(this.roomId, this.mediaId, rec)
+    this._emit({ type: 'ma_task_done', iteration: round, role: G, task: taskText, taskId: `URETIM-${round}`, summary: (turn.summary || '').slice(0, 300) })
+    return `[${G}] tur ${round}: ${turn.summary || ''}`
+  }
+
+  async _verifyTurn(rec) {
+    const m = this.spec.manifest
+    const round = rec.iteration + 1
+    const E = Harness.EVALUATOR
+    const qaRel = Harness.qaFile(round)
+    const writeQa = (text) => {
+      const p = path.join(this.dir, qaRel)
+      fs.mkdirSync(path.dirname(p), { recursive: true })
+      fs.writeFileSync(p, text)
+    }
+    const verdictOf = (ev) => ({
+      met: ev.pass,
+      reason: `Tur ${round}: ${ev.scoreLine}${ev.pass ? '' : ` — eşik altı: ${ev.failing.join(', ')}`}`,
+      remaining: ev.findings.filter(f => f.severity !== 'kucuk').map(f => f.text).slice(0, 12),
+      usage: null,
+    })
+    const record = (ev, extra = {}) => {
+      rec.harness.rounds[round - 1] = { ...(rec.harness.rounds[round - 1] || { round }), eval: ev, qa: qaRel, ...extra }
+      writeRecall(this.roomId, this.mediaId, rec)
+    }
+
+    this._emit({ type: 'ma_task', iteration: round, role: E, task: `Tur ${round}: uygulamayı açıyor`, taskId: `QA-${round}` })
+    const app = await startApp(this.dir, { logFile: path.join(this.dir, '.focusroom', 'qa', `uygulama-tur-${round}.log`) })
+    if (app.error) {
+      // Uygulama açılmıyorsa tur başarısızdır — üretici bunu ilk iş olarak düzeltir.
+      const ev = {
+        scores: Object.fromEntries(m.criteria.map(c => [c.id, 1])), failing: m.criteria.map(c => c.id), pass: false,
+        findings: [{ severity: 'kritik', criterion: '', text: `${app.error} Günlük: .focusroom/qa/uygulama-tur-${round}.log` }],
+        summary: app.error, scoreLine: m.criteria.map(c => `${c.name} 1/${c.threshold}`).join(' · '),
+      }
+      writeQa(Harness.qaMarkdown({ round, ev, criteria: m.criteria, url: '-' }))
+      record(ev, { app: 'yok' })
+      this._emit({ type: 'ma_task_done', iteration: round, role: E, task: 'uygulama açılmadı', taskId: `QA-${round}` })
+      return verdictOf(ev)
+    }
+
+    const key = `multiagent:${this.mediaId}:${E}`
+    try {
+      const profile = readAgentProfile(E, this.roomId) || { body: Harness.EVALUATOR_BODY, model: null, effort: null }
+      sessionPool.evict(key)   // her tur temiz bağlam
+      const outputDir = path.join(this.dir, '.focusroom', 'qa', `tur-${round}-ekran`)
+      const sess = await this._ensureSession(key, {
+        settings: { sessionId: null, model: workerModel(profile.model || DEFAULT_AGENT_MODEL), effort: profile.effort || 'normal', permissionMode: 'bypassPermissions' },
+        cwd: this.dir,
+        sys: `${profile.body}\n\nProje klasörü: ${this.dir}. Proje dosyalarını değiştirme.`,
+        tools: 'Read,Glob,Grep,Bash', maxBudgetUsd: HARNESS_EVAL_BUDGET_USD,
+        mcpExtra: { playwright: playwrightMcpServer({ pkg: Harness.PLAYWRIGHT_MCP, outputDir, key: `${this.mediaId}-${round}` }) },
+      })
+      this._emit({ type: 'ma_task', iteration: round, role: E, task: `Tur ${round}: çalışan uygulamayı tarayıcıda test ediyor (${app.how})`, taskId: `QA-${round}` })
+      const prevQaPath = round > 1 ? Harness.qaFile(round - 1) : null
+      let turn = await this._runTurn(sess, Harness.evaluatorPrompt({ round, maxRounds: rec.maxIterations, url: app.url, criteria: m.criteria, prevQaPath }))
+      addUsage(rec, turn.quota)
+      if (turn.failure) return { met: false, error: true, reason: `Değerlendirici turu başarısız: ${turn.failure}`, remaining: [] }
+      const narrative = turn.summary || ''
+      let ev = Harness.parseEvaluation(narrative, m.criteria)
+      if (!ev) {
+        // Biçim hatası: aynı bağlamda yalnız JSON'u yeniden iste (yeniden test ettirme).
+        turn = await this._runTurn(sess, `Değerlendirmen istenen biçimde değil. Yeniden test etme; vardığın sonuçları yalnız şu biçimde tek bir JSON bloğu olarak yaz:\n\`\`\`json\n{"scores": {${m.criteria.map(c => `"${c.id}": <1-10>`).join(', ')}}, "findings": [{"severity": "kritik|onemli|kucuk", "criterion": "<ölçüt id>", "text": "..."}], "summary": "..."}\n\`\`\``)
+        addUsage(rec, turn.quota)
+        ev = turn.failure ? null : Harness.parseEvaluation(turn.summary, m.criteria)
+      }
+      if (!ev) return { met: false, error: true, reason: 'Değerlendirici geçerli puan üretmedi (ölçüt puanları eksik).', remaining: [] }
+      writeQa(Harness.qaMarkdown({ round, ev, criteria: m.criteria, url: app.url, narrative: narrative.replace(/```(?:json)?[\s\S]*?```/g, '').trim() }))
+      record(ev, { app: app.how })
+      this._emit({ type: 'ma_task_done', iteration: round, role: E, task: ev.scoreLine, taskId: `QA-${round}` })
+      return verdictOf(ev)
+    } finally {
+      sessionPool.evict(key)
+      app.stop()
+    }
   }
 }
 
@@ -5184,25 +5428,21 @@ app.get('/api/roomenv/:mediaId', async (req, res) => {
   })
 })
 
-// Uygulamanın global ajan profilleri (ad + frontmatter description) — önerici bunları
-// bilir ki aynı işi gören rolü yeniden yazmasın. Mimar profili ekip rolü değildir.
-function globalAgentCatalog() {
-  return listAgentProfiles().filter(n => n !== 'project-architect').map(name => {
-    let description = ''
-    try {
-      const raw = fs.readFileSync(path.join(AGENTS_DIR, `${name}.md`), 'utf8')
-      const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)
-      const d = m && /^description:\s*(.+)$/m.exec(m[1])
-      if (d) description = d[1].replace(/^["']|["']$/g, '').trim().slice(0, 160)
-    } catch {}
-    return { name, description }
-  })
-}
-
 // Önerici ajan: fikir → ortam önerisi (KAYDETMEZ; tile alanlarına dolar, kullanıcı onaylar).
 // mode 'reassess': mevcut ortam + projenin şimdiki hâli → güncellenmiş öneri.
 // Fikir taslak olarak tile içeriğine yazılır (sayfa yenilenince kaybolmasın).
 const roomEnvProposing = new Set()
+// Kaynak: planlayıcı frontend-design skill'ini okuyup tanımdaki tasarım dilini ona göre yazar.
+// Önerici araçsız tek çağrı olduğu için skill metni istemine eklenir (katalogda varsa).
+function designGuideText(skillCatalog) {
+  const s = skillCatalog.find(x => /(^|:)frontend-design$/.test(x.id) && x.source !== 'Focus Room')
+  if (!s?.src) return ''
+  try {
+    const t = fs.readFileSync(path.join(s.src, 'SKILL.md'), 'utf8').replace(/^---[\s\S]*?\n---\n/, '').trim()
+    return t.slice(0, 14000)
+  } catch { return '' }
+}
+
 app.post('/api/roomenv/:mediaId/propose', async (req, res) => {
   const media = await findRoomEnvMedia(req.params.mediaId)
   if (!media) return res.status(404).json({ error: 'Agent Setups tile\'ı bulunamadı' })
@@ -5224,19 +5464,22 @@ app.post('/api/roomenv/:mediaId/propose', async (req, res) => {
     }
     const catalogs = { templates: ROOMENV_TEMPLATES, skillCatalog: roomSkillCatalog(), mcpCatalog: roomMcpCatalog(), hookPresets: HOOK_PRESETS }
     const prompt = RoomEnv.buildProposePrompt({
-      idea, ...catalogs, globalAgents: globalAgentCatalog(), mode, current,
+      idea, ...catalogs, mode, current,
       project: mode === 'reassess' ? RoomEnv.projectSnapshot(dir) : null,
+      designGuide: designGuideText(catalogs.skillCatalog),
     })
-    const model = ['sonnet', 'opus'].includes(req.body?.model) ? req.body.model : 'sonnet'
-    const sp = Spawn.oneShot('roomenv-propose', { model, systemPrompt: RoomEnv.PROPOSE_SYSTEM, prompt }, SPAWN_CTX)
+    // Kullanıcı kararı (2026-11-30): önerici yalnız Opus 5.5 + high (istemcinin model alanı yok sayılır).
+    // max ölçüldü: tek çağrı 96.7K çıktı token, haftalık ~%0.21 — koşunun %43'ü.
+    const model = 'opus', effort = 'high'
+    const sp = Spawn.oneShot('roomenv-propose', { model, effort, systemPrompt: RoomEnv.PROPOSE_SYSTEM, prompt }, SPAWN_CTX)
     // Nötr cwd: oda klasöründe koşsa odanın mevcut CLAUDE.md'si (ve ortam yoksa
     // uygulamanın kendi CLAUDE.md'si) bağlama girerdi.
     const { text, failed, quota } = await runClaudeCapture(sp.args, { cwd: os.tmpdir(), usageType: sp.usageType, envOverrides: sp.env })
     if (failed && !text) return res.status(502).json({ error: `Öneri alınamadı: ${failed}` })
-    const proposal = RoomEnv.parseProposal(text, catalogs)
+    const proposal = RoomEnv.parseProposal(text, { ...catalogs, idea, keepAgents: current?.agents || null })
     if (!proposal) return res.status(502).json({ error: 'Ajan geçerli bir öneri üretemedi — fikri biraz netleştirip tekrar dene.' })
-    console.error(`[roomenv] öneri (${mode}) oda=${media.roomId} model=${model} şablon=${proposal.template} ajanlar=[${proposal.agents.map(a => a.name)}] mcp=[${proposal.mcp}] skills=[${proposal.skills}] düşen=${proposal.dropped.length}`)
-    res.json({ proposal, model, mode, quotaPoints: quota?.points ?? null })
+    console.error(`[roomenv] öneri (${mode}) oda=${media.roomId} model=${model} şablon=${proposal.template} ölçütler=[${proposal.plan?.criteria?.map(c => c.id)}] tanım=${proposal.plan?.spec?.length || 0}kr mcp=[${proposal.mcp}] skills=[${proposal.skills}] düşen=${proposal.dropped.length}`)
+    res.json({ proposal, model, effort, mode, quotaPoints: quota?.points ?? null })
   } catch (err) {
     console.error('[roomenv] öneri hatası:', err)
     res.status(500).json({ error: err.message })
@@ -5299,22 +5542,47 @@ const MA_NOT_FOUND = { error: 'MultiAgent tile bulunamadı' }
 // Agent Setups (roomenv) MultiAgent sütunu: manifest, kaydedilmiş ortam planından kurulur
 // (Ajanlar sütunundaki roller + önericinin görevleri) — ayrı mimar çağrısı yok.
 // key: plan değişince eski koşunun (recall/worktree) sıfırlanması için.
-// Oda ajan dosyasının frontmatter modeli (yoksa sonnet).
-const agentModelOf = (content) => (/^model:\s*(\S+)/m.exec(/^---\r?\n([\s\S]*?)\r?\n---/.exec(content || '')?.[1] || '')?.[1] || 'sonnet').replace(/["']/g, '')
+// Oda ajan dosyasının frontmatter modeli: agentModelOf (src/utils/roomEnv.js, yoksa opus).
 
 function envManifest(roomId) {
   const env = RoomEnv.readEnv(roomProjectDir(roomId))
   const plan = env.plan
+  if (Harness.isHarnessPlan(plan)) return harnessManifest(env)
   if (!plan?.tasks?.length || !plan.goal) return null
+  // Görev skill'leri id olarak kayıtlı (builtin:…, plugin:…:…); worker Skill aracına odadaki
+  // klasör adıyla (.claude/skills/<dir>) seslenir.
+  const dirOf = new Map(roomSkillCatalog().map(s => [s.id, s.dir]))
   const team = env.agents
     .map(a => ({
       role: a.name, agentProfile: a.name, model: agentModelOf(a.content),
-      tasks: plan.tasks.filter(t => t.agent === a.name).map(t => ({ id: t.id, text: t.text, dependsOn: t.dependsOn, owns: t.owns })),
+      tasks: plan.tasks.filter(t => t.agent === a.name).map(t => ({
+        id: t.id, text: t.text, dependsOn: t.dependsOn, owns: t.owns,
+        skills: (t.skills || []).map(x => dirOf.get(x)).filter(Boolean), mcp: t.mcp || [],
+        ...(t.model && t.model !== agentModelOf(a.content) ? { model: t.model } : {}),   // önericinin görev bazlı modeli (rolden farklıysa)
+      })),
     }))
     .filter(t => t.tasks.length)
   const manifest = parseManifest(JSON.stringify({ stack: plan.stack || [], goal: plan.goal, team, projectBrief: env.idea || '' }))
   if (!manifest) return null
-  const key = createHash('sha1').update(JSON.stringify({ g: plan.goal, t: plan.tasks, a: team.map(t => [t.role, t.model]) })).digest('hex').slice(0, 16)
+  const key = createHash('sha1').update(JSON.stringify({ g: plan.goal, t: plan.tasks, a: team.map(t => [t.role, t.model, agentEffortOf(env.agents.find(a => a.name === t.role)?.content)]) })).digest('hex').slice(0, 16)
+  return { manifest, key, idea: env.idea || '' }
+}
+
+// Planlayıcı-üretici-değerlendirici planı → manifest. team yalnız üreticiyi taşır (eksik profil
+// kontrolü, değişiklik turları ve arayüz ekip biçimini bekler); değerlendirici ekip üyesi değildir.
+function harnessManifest(env) {
+  const plan = env.plan
+  const prof = (n) => env.agents.find(a => a.name === n)?.content || ''
+  const G = Harness.GENERATOR, E = Harness.EVALUATOR
+  const criteria = Harness.normalizeCriteria(plan.criteria)
+  const modelOf = (n) => prof(n) ? agentModelOf(prof(n)) : DEFAULT_AGENT_MODEL
+  const manifest = {
+    harness: true, goal: Harness.harnessGoal(criteria), stack: plan.stack || [], spec: plan.spec, criteria,
+    projectBrief: env.idea || '', maxIterations: Harness.HARNESS_ROUNDS,
+    team: [{ role: G, agentProfile: G, model: modelOf(G), tasks: [{ id: 'URETIM', text: 'Ürün tanımının tamamını uygula', owns: [] }] }],
+    evaluator: { agentProfile: E, model: modelOf(E), effort: prof(E) ? agentEffortOf(prof(E)) : 'high' },
+  }
+  const key = createHash('sha1').update(JSON.stringify({ h: 1, s: plan.spec, c: criteria, g: [modelOf(G), agentEffortOf(prof(G))], e: manifest.evaluator })).digest('hex').slice(0, 16)
   return { manifest, key, idea: env.idea || '' }
 }
 
@@ -5599,13 +5867,17 @@ app.post('/api/multiagent/:mediaId/loop/start', async (req, res) => {
   // yoksa koşu bitiremeden 'maxed' olur (parseManifest yalnız yeni manifest'leri düzeltir).
   // Varsayılan sabit 8 değil taskCount+3 — küçük manifestin tavanını şişirme (plan.md P0-B).
   const taskCount = manifest.team.reduce((n, t) => n + t.tasks.length, 0)
-  const spec = { goal: manifest.goal, maxIterations: Math.max(taskCount + 3, manifest.maxIterations || (taskCount + 3)), manifest }
+  const spec = manifest.harness
+    ? { goal: manifest.goal, maxIterations: manifest.maxIterations || Harness.HARNESS_ROUNDS, manifest }
+    : { goal: manifest.goal, maxIterations: Math.max(taskCount + 3, manifest.maxIterations || (taskCount + 3)), manifest }
+  const RunnerClass = manifest.harness ? HarnessRunner : MultiAgentRunner
   // settings.model verifier'a gider (LoopRunner.start) — plan gereği ucuz/bağımsız: haiku.
   // Worker modelleri manifest'ten, architect modeli profilden gelir; tile ayarı kullanılmaz.
   const runSettings = { ...settings, model: 'claude-haiku-4-5-20251001' }
 
+  if (runner && !runner.running && !(runner instanceof RunnerClass && runner.constructor === RunnerClass)) runner = null   // plan türü değişti
   if (!runner) {
-    runner = new MultiAgentRunner({ mediaId: req.params.mediaId, roomId: media.roomId, dir, spec, settings: runSettings })
+    runner = new RunnerClass({ mediaId: req.params.mediaId, roomId: media.roomId, dir, spec, settings: runSettings })
     loopPool.set(String(req.params.mediaId), runner)
   } else if (!runner.running) {
     runner.spec = spec; runner.settings = runSettings

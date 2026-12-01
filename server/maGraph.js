@@ -17,7 +17,7 @@ const MAX_OWNS = 30
 const cleanList = (v, max) => (Array.isArray(v) ? v : [])
   .map(x => String(x || '').trim()).filter(Boolean).slice(0, max)
 
-// team[].tasks: string | { id?, text, dependsOn?, owns? }  →  { id, text, deps?, owns }
+// team[].tasks: string | { id?, text, dependsOn?, owns?, skills?, mcp? }  →  { id, text, deps?, owns, skills?, mcp? }
 // Kararlı okunur ID'ler (BE-01) korunur; mimarın verdiği ID geçersiz/tekrar ise üretilir.
 // Döner: { team, parallel } — parallel=true ise en az bir görev açık bağımlılık bildirdi.
 export function normalizeTaskGraph(team) {
@@ -39,6 +39,12 @@ export function normalizeTaskGraph(team) {
       for (let k = 2; usedIds.has(id); k++) id = `${gen}-${k}`
       usedIds.add(id)
       const out = { id, text, owns: cleanList(obj.owns, MAX_OWNS) }
+      // Görevin kullanacağı skill (oda .claude/skills/<ad>) ve MCP sunucu adları — worker prompt'u anar.
+      const skills = cleanList(obj.skills, 6), mcp = cleanList(obj.mcp, 6)
+      if (skills.length) out.skills = skills
+      if (mcp.length) out.mcp = mcp
+      // Görev bazlı model (önerici karmaşıklığa göre atadıysa) — rolün modelini bu görev için ezer.
+      if (typeof obj.model === 'string' && /^(opus|sonnet|haiku|fable|claude-[a-z0-9.-]+)$/.test(obj.model)) out.model = obj.model
       // dependsOn: mimarın çıktısı; deps: daha önce çözülüp kaydedilmiş manifest (loop/start
       // yeniden normalize eder — kayıtlı grafik bozulmasın).
       const depsIn = obj.dependsOn ?? obj.deps

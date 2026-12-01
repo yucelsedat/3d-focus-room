@@ -206,7 +206,7 @@ test('teamRoundSpec: görevler ajana göre gruplanır, model eşlenir, metin tur
     { agent: 'frontend', text: 'a', owns: ['a.js'] }, { agent: 'backend', text: 'b', owns: ['b.js'] }, { agent: 'frontend', text: 'c', owns: ['c.js'] },
   ] })
   const s = R.teamRoundSpec({ n: 3, plan: r.plan, models: { frontend: 'haiku' }, brief: 'B' })
-  assert.deepEqual(s.team.map(t => [t.role, t.model, t.tasks.map(x => x.id)]), [['frontend', 'haiku', ['R3-01', 'R3-03']], ['backend', 'sonnet', ['R3-02']]])
+  assert.deepEqual(s.team.map(t => [t.role, t.model, t.tasks.map(x => x.id)]), [['frontend', 'haiku', ['R3-01', 'R3-03']], ['backend', 'opus', ['R3-02']]])   // model verilmeyen rol: varsayılan opus
   assert.match(s.team[0].tasks[0].text, /^Değişiklik turu 3: a/)
   assert.equal(s.goal, 'g')
 })

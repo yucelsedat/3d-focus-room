@@ -21,6 +21,8 @@
 
 import fs from 'fs'
 import path from 'path'
+import { DEFAULT_AGENT_MODEL, DEFAULT_AGENT_EFFORT, proposedModel } from '../src/utils/roomEnv.js'
+import { normalizeHarnessPlan, GENERATOR, EVALUATOR, GENERATOR_BODY, EVALUATOR_BODY } from './harness.js'
 
 export const ENV_VERSION = 1
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
@@ -48,9 +50,9 @@ export function agentBody(content) {
   return (m ? content.slice(m[0].length) : content || '').trim()
 }
 // Claude Code alt-ajan / MultiAgent rol profili dosyası.
-export function agentFile({ name, description = '', model = 'sonnet', body }) {
+export function agentFile({ name, description = '', model = DEFAULT_AGENT_MODEL, effort = DEFAULT_AGENT_EFFORT, body }) {
   const d = String(description).replace(/\s+/g, ' ').trim()
-  return `---\nname: ${name}\ndescription: ${JSON.stringify(d)}\nmodel: ${model}\n---\n\n${String(body).trim()}\n`
+  return `---\nname: ${name}\ndescription: ${JSON.stringify(d)}\nmodel: ${model}\neffort: ${effort}\n---\n\n${String(body).trim()}\n`
 }
 
 // Tile klasörün sahibidir: listede olmayan .md silinir, listedekiler yazılır.
@@ -109,10 +111,13 @@ export function readEnv(dir) {
 // ── Ekip planı ────────────────────────────────────────────────────────────────
 // Önerici, Ajanlar sütunundaki rollerle çalışacak görev planını da yazar; Agent Setups
 // tile'ının MultiAgent sütunu bu planla doğrudan başlar (ayrı mimar çağrısı yok).
-// { stack: string[], goal: string, tasks: [{ id, agent, text, dependsOn[], owns[] }] }
+// { stack: string[], goal: string, tasks: [{ id, agent, text, dependsOn[], owns[], skills[], mcp[] }] }
+// skills/mcp (2026-11-30): görevin KULLANACAĞI skill id'leri ve MCP sunucuları. Worker'ın
+// prompt'u bunları adıyla anar ("önce Skill aracıyla X'i çağır"). allowed verilirse
+// (kayıt anı) yalnız ortamda seçili olanlar kalır.
 const MAX_PLAN_TASKS = 12
 const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/
-export function normalizePlan(plan, agentNames) {
+export function normalizePlan(plan, agentNames, allowed = {}) {
   if (!plan || typeof plan !== 'object') return null
   const names = new Set(agentNames)
   const goal = typeof plan.goal === 'string' ? plan.goal.trim().slice(0, 4000) : ''
@@ -128,7 +133,11 @@ export function normalizePlan(plan, agentNames) {
     let id = typeof t.id === 'string' && TASK_ID_RE.test(t.id.trim()) ? t.id.trim() : ''
     if (!id || tasks.some(x => x.id === id)) id = `T-${String(tasks.length + 1).padStart(2, '0')}`
     const strs = (a) => (Array.isArray(a) ? a : []).filter(x => typeof x === 'string' && x.trim()).map(x => x.trim().slice(0, 200)).slice(0, 20)
-    tasks.push({ id, agent, text, dependsOn: strs(t.dependsOn), owns: strs(t.owns) })
+    const pick = (a, ok) => strs(a).filter(x => !ok || ok.has(x)).slice(0, 6)
+    const task = { id, agent, text, dependsOn: strs(t.dependsOn), owns: strs(t.owns), skills: pick(t.skills, allowed.skills), mcp: pick(t.mcp, allowed.mcp) }
+    const model = proposedModel(t.model)   // isteğe bağlı: rolün modelinden farklıysa görev bazlı
+    if (model) task.model = model
+    tasks.push(task)
   }
   const ids = new Set(tasks.map(t => t.id))
   for (const t of tasks) t.dependsOn = t.dependsOn.filter(d => ids.has(d) && d !== t.id)
@@ -142,15 +151,27 @@ function skillDescription(skillMd) {
   const text = readText(skillMd) || ''
   const fm = /^---\n([\s\S]*?)\n---/.exec(text)
   const d = fm && /^description:\s*(.+)$/m.exec(fm[1])
-  return d ? d[1].replace(/^["']|["']$/g, '').trim().slice(0, 240) : ''
+  return d ? d[1].replace(/^["']|["']$/g, '').trim().slice(0, 500) : ''
 }
 
 // Kullanıcı skill'leri (~/.claude/skills/<ad>/SKILL.md, symlink olabilir) + kurulu
 // eklentilerin skill'leri (installed_plugins.json → installPath/skills/<ad>/SKILL.md).
 // id: 'user:<ad>' | 'plugin:<eklenti>:<ad>'. dir: odadaki .claude/skills/<dir> adı —
 // aynı adlı iki skill çakışırsa eklenti olanı '<eklenti>-<ad>' olur.
-export function listSkills({ userSkillsRoot, pluginsFile }) {
+// builtinRoot: Focus Room'un kendi skill'leri (server/builtin-skills/<ad>/) — id 'builtin:<ad>',
+// en önce gelir (düz adı alır).
+export function listSkills({ userSkillsRoot, pluginsFile, builtinRoot = null }) {
   const out = []
+  if (builtinRoot) {
+    try {
+      for (const name of fs.readdirSync(builtinRoot).sort()) {
+        const src = path.join(builtinRoot, name)
+        const md = path.join(src, 'SKILL.md')
+        if (!NAME_RE.test(name) || !fs.existsSync(md)) continue
+        out.push({ id: `builtin:${name}`, name, source: 'Focus Room', src, description: skillDescription(md) })
+      }
+    } catch {}
+  }
   try {
     for (const name of fs.readdirSync(userSkillsRoot).sort()) {
       const src = path.join(userSkillsRoot, name)
@@ -276,8 +297,12 @@ export function validatePayload(p, { skillCatalog, mcpCatalog }) {
   // Plan yalnız Ajanlar sütunundaki rollere görev verebilir; diğer görevler düşer.
   let plan = null
   if (p?.plan) {
-    const names = (agents || []).filter(a => a && typeof a.name === 'string').map(a => a.name)
-    plan = normalizePlan(p.plan, names)?.plan || null
+    if (p.plan.mode === 'harness' || typeof p.plan.spec === 'string') plan = normalizeHarnessPlan(p.plan)   // planlayıcı-üretici-değerlendirici
+    else {
+      // Eski ekip planı (görevler + roller) — geriye uyumluluk.
+      const names = (agents || []).filter(a => a && typeof a.name === 'string').map(a => a.name)
+      plan = normalizePlan(p.plan, names, { skills: new Set(skills || []), mcp: new Set(mcp || []) })?.plan || null
+    }
   }
   return { ok: errs.length === 0, errors: errs, idea, claudeMd: p?.claudeMd ?? '', settings, rules, agents, mcp: mcp || [], skills: skills || [], plan }
 }
@@ -359,18 +384,34 @@ export function spawnInfo(dir) {
 // mode 'reassess': mevcut ortam + projenin şimdiki hâli (dosya listesi, package.json)
 // verilir; ajan ortamı günceller ve why'da NEYİN DEĞİŞTİĞİNİ yazar.
 
-export const PROPOSE_SYSTEM = `Sen bir Claude Code proje ortamı kurucususun. Kullanıcının proje fikrine göre, bu projede çalışacak kodlama ajanlarının (Claude Code) ortamını önerirsin: CLAUDE.md, kurallar, ajan rolleri, MCP sunucuları, skill'ler ve hook kalıpları.
+// Planlayıcı (2026-12-01, kaynak: Anthropic "Harness design for long-running application
+// development"): fikri iddialı bir ÜRÜN TANIMINA genişletir — ürün bağlamı ve üst düzey teknik
+// tasarım; ayrıntılı görev/rol/dosya planı YAZMAZ (yanlış ayrıntı aşağıya yayılır). Tanımı tek bir
+// üretici ajan tek oturumda uygular, ayrı bir değerlendirici çalışan uygulamada puanlar.
+export const PROPOSE_SYSTEM = `Sen bir ürün planlayıcısısın. Kullanıcının 1-4 cümlelik proje fikrini, tek bir kodlama ajanının (üretici) uygulayacağı iddialı ama tutarlı bir ÜRÜN TANIMINA genişletirsin. Ayrıca projenin Claude Code ortamını (CLAUDE.md, kurallar, MCP, skill, hook) önerirsin. Ayrı bir değerlendirici ajan, bitmiş uygulamayı tarayıcıda kullanıp senin yazdığın ölçütlerle puanlayacak.
 
-İlkeler:
-- CLAUDE.md her istekte ajanın bağlamına girer: KISA ve somut tut (en fazla ~60 satır). Verilen şablonlardan fikre en uygun olanı seç, yorum satırlarını (<!-- -->) fikre göre doldur ya da kaldır, fikirde olmayan ayrıntı uydurma. Fikrin dilinde yaz.
+Ürün tanımı ("plan.spec", markdown):
+- Kapsam konusunda iddialı ol: fikrin gerçekten iyi bir sürümünde olması gereken özellikleri ve bölümleri yaz; tek geçişte yazılabilecek en sıradan sürümle yetinme.
+- Ürün bağlamında ve ÜST DÜZEY teknik tasarımda kal: genel bakış, hedef kitle ve his, özellikler/bölümler (her biri için kullanıcı hikâyeleri: "Kullanıcı olarak … isterim ki …"), içerik ve varlık ihtiyaçları (ör. ücretsiz lisanslı görsel/3D model gerekiyorsa bunu ve lisans/atıf beklentisini yaz), üst düzey teknoloji seçimi.
+- AYRINTILI UYGULAMA YAZMA: dosya yolları, modül/fonksiyon adları, görev listesi, adım sırası, rol dağılımı, varlık hazırlama araçları ve işlem hatları (ör. hangi arka plan kaldırma aracı) yok; yalnız sonucu tarif et. Varlık gerekiyorsa hazır, hafif ve lisansı açık kaynakları (ör. şeffaf PNG/WebP) öncele. "plan.stack" yalnız uygulamanın çalışma zamanı teknolojileridir. Planlayıcı ayrıntıyı önceden belirler ve yanılırsa hata tüm uygulamaya yayılır; yolu üretici çalışırken kendisi bulur.
+- Görsel arayüzü olan projede "Tasarım dili" bölümü yaz: ruh hâli ve kimlik, renk paleti (somut değerlerle), tipografi eşleşmesi, düzen ve ızgara yaklaşımı, hareket ilkeleri, kaçınılacak sıradan kalıplar. Verilmişse aşağıdaki tasarım rehberini uygula; güvenli, tahmin edilebilir şablon görünümünden kaçın.
+- Fikrin dilinde yaz. Uzunluk: gerektiği kadar, tipik olarak 80-200 satır.
+
+Değerlendirme ölçütleri ("plan.criteria"):
+- 3-5 ölçüt; her biri {id, name, description, threshold}. Değerlendirici her ölçüte 1-10 puan verir; biri bile eşiğin altındaysa tur başarısız olur ve üretici düzeltir.
+- Görsel ağırlıklı projede (site, arayüz, oyun) şu dört ölçütü temel al ve fikre göre somutlaştır: Tasarım kalitesi (bütünlük ve ayırt edici kimlik), Özgünlük (şablon/kütüphane varsayılanı/"AI slop" değil, bilinçli kararlar), İşçilik (tipografi hiyerarşisi, boşluk, renk uyumu, kontrast; masaüstü+mobil), İşlevsellik (her özellik gerçekten çalışıyor, kullanıcı tahmin etmeden kullanabiliyor). Tasarım kalitesi ve özgünlük Claude'un zayıf kaldığı yerlerdir: açıklamalarını en somut onlara yaz.
+- Uygulama/araç ağırlıklı projede şunları temel al: Ürün derinliği (özellikler göstermelik değil), İşlevsellik (akışlar uçtan uca, uç durumlar), Görsel tasarım, Kod kalitesi.
+- Eşik varsayılanı 7; yalnız gerekçen varsa değiştir.
+
+Ortam:
+- CLAUDE.md her istekte üreticinin bağlamına girer: KISA ve somut tut (en fazla ~60 satır): proje özeti, komutlar, çalışma kuralları. Ürün tanımını CLAUDE.md'ye kopyalama (üretici onu ayrıca okur). Verilen şablonlardan fikre en uygun olanı seç, yorum satırlarını (<!-- -->) doldur ya da kaldır, fikirde olmayan ayrıntı uydurma.
 - Kurallar (.claude/rules/*.md) isteğe bağlı: yalnız CLAUDE.md'yi şişirecek konuya özel talimat varsa, en fazla 3 tane, kısa.
-- Ajan rolleri (.claude/agents/*.md): projeyi geliştirecek ekip YALNIZ bu rollerden oluşur — en az 1, en fazla 4. Küçük iş tek rolle yapılır; ayrı uzmanlık isteyen parçalar (ör. 3D/animasyon, arka uç) ayrı rol olur. Kurulu genel profillerden biri işe uyuyorsa onu temel alıp fikre göre uyarlayarak yaz. Her rol gövdesi kısa: odak, sorumluluklar, kalite ölçütü ve maliyet disiplini (ör. ekran görüntüsünü az ve küçük al, büyük dosyaları bütünüyle okuma). Rol modeli sonnet ya da haiku olsun.
-- Plan ("plan"): ekip bu planla doğrudan başlar, ayrıca mimar çağrılmaz. Her görev "agent" alanında yukarıdaki rollerden birinin adını taşır; somut ve tek iş turunda bitirilebilir olsun; toplam en fazla 8 görev. Proje iskeleti, package.json, paket kurulumu ve ortak yapılandırma TEK bir ilk görevde olsun; ona ihtiyaç duyan görevler "dependsOn" ile ona bağlansın. Gerçek bağımlılık yoksa dependsOn [] — bağımsız görevler paralel koşar; aynı anda koşabilecek iki görev aynı dosyayı ("owns") paylaşmasın.
-- Hedef ("plan.goal") bağımsız bir doğrulayıcı tarafından denetlenir: dosyaları okuyabilir ve kısa kabuk komutları çalıştırabilir (npm run build, npm test, npm run smoke…), ama tarayıcı AÇAMAZ, ekran göremez. Her kriter bir dosyanın varlığı/içeriği ya da bir komutun çıkış koduyla kanıtlanabilsin. Çalışma-zamanı davranışı önemliyse onu otomatik sınayan bir komutu (ör. package.json'da "smoke" script'i) projeye ekleyen bir görev yaz ve kriteri "npm run smoke 0 ile çıkıyor" biçiminde ver. "Görünüyor", "akıcı", "güzel" gibi göz isteyen ifadeleri kriter yapma.
-- Her MCP sunucusu araç tanımı ve her oturumda ayrı bir bağlantı/süreç, her skill bağlam yükü ekler (maliyet). MCP'yi YALNIZ ajanların görev sırasında onu gerçekten ÇAĞIRACAĞI somut bir iş varsa seç; varsayılan "hiçbiri" ya da yalnız context7. Kütüphane/çerçeve kullanan projelerde güncel dokümantasyon için context7 genelde değerlidir.
-- Masaüstü uygulaması gerektiren MCP'leri (ör. blender — Blender açık olmalı) yalnız proje o uygulamanın kendisiyle çalışıyorsa seç; web sitesi/oyun kodu yazmak için seçme (hazır model/görsel indirmek için de gerekmez).
-- Aynı işi gören iki skill'i ya da aynı işi gören skill + MCP ikilisini seçme (ör. context7 MCP seçiliyse "context7-mcp" skill'i gereksiz).
-- Skill'leri açıklamalarına göre seç; en fazla 4.
+- Ajan rolü YAZMA: üretici ve değerlendirici sistemce kurulur.
+
+Skill ve MCP seçimi (isabet kuralları):
+- Yalnız üreticinin bu projede GERÇEKTEN çağıracağını seç. Skill'i adına göre değil açıklamasındaki "ne zaman kullan" koşuluna göre seç; koşul projenin işiyle örtüşmüyorsa seçme. Görsel arayüzü olan projede bir tasarım skill'i (ör. frontend-design) ve "builtin:gorsel-inceleme" (üreticinin teslimden önce kendi işine bakması için) seç.
+- Aynı işi gören iki skill'i ya da aynı işi gören skill + MCP ikilisini seçme (ör. context7 MCP seçiliyse "context7-mcp" skill'i gereksiz); en özgün olanı seç. En fazla 5 skill.
+- MCP'yi yalnız çağrılacak somut bir iş için seç: dışarıdan varlık/bilgi bulma (ücretsiz model, görsel, lisans araştırması → web araması MCP'si), hızlı değişen bir kütüphanenin güncel API'si (→ context7). En fazla 3. Masaüstü uygulaması gerektiren MCP'leri (ör. blender) yalnız proje o uygulamanın kendisiyle çalışıyorsa seç.
 - Hook kalıplarını yalnız proje türüne uyuyorsa seç (ör. testi olan projede "düzenlemeden sonra testler").
 - Bana soru sorma; yalnız istenen JSON'u üret.`
 
@@ -388,26 +429,24 @@ const SCHEMA = `{
   "template": "<şablon id>",
   "claudeMd": "<markdown>",
   "rules": [{ "name": "<a-z0-9-_>", "content": "<markdown>" }],
-  "agents": [{ "name": "<a-z0-9-_>", "description": "<ne zaman kullanılır, 1 cümle>", "model": "sonnet|opus|haiku", "body": "<rolün system prompt'u, markdown>" }],
   "mcp": ["<sunucu adı>"],
   "skills": ["<skill id>"],
   "hookPresets": ["<kalıp id>"],
-  "plan": { "stack": ["<teknoloji>"], "goal": "<doğrulanabilir hedef>", "tasks": [{ "id": "<ROL-01>", "agent": "<agents[].name>", "text": "<somut görev>", "dependsOn": ["<görev id>"], "owns": ["<dosya yolu>"] }] },
-  "why": { "claudeMd": "<1 cümle>", "rules": "<1 cümle>", "agents": "<1 cümle>", "mcp": "<1 cümle>", "skills": "<1 cümle>", "hooks": "<1 cümle>", "plan": "<1 cümle>" }
+  "plan": { "stack": ["<teknoloji>"], "spec": "<ürün tanımı, markdown>", "criteria": [{ "id": "<a-z0-9_>", "name": "<ölçüt adı>", "description": "<neye bakılır, somut>", "threshold": 7 }] },
+  "why": { "claudeMd": "<1 cümle>", "rules": "<1 cümle>", "mcp": "<üretici neden çağıracak, 1 cümle>", "skills": "<üretici neden kullanacak, 1 cümle>", "hooks": "<1 cümle>", "plan": "<kapsam ve ölçüt kararları, 1-2 cümle>" }
 }`
 
-export function buildProposePrompt({ idea, templates, skillCatalog, mcpCatalog, hookPresets, globalAgents = [], mode = 'new', current = null, project = null }) {
+export function buildProposePrompt({ idea, templates, skillCatalog, mcpCatalog, hookPresets, mode = 'new', current = null, project = null, designGuide = '' }) {
   const tpl = templates.map(t => `### ${t.id} — ${t.title}\n${t.summary}\n\`\`\`markdown\n${t.content}\`\`\``).join('\n\n')
-  const sk = skillCatalog.map(s => `- ${s.id}: ${(s.description || s.name).slice(0, 180)}`).join('\n')
+  const sk = skillCatalog.map(s => `- ${s.id}: ${(s.description || s.name).slice(0, 500)}`).join('\n')
   const mc = mcpCatalog.map(m => `- ${m.name} (${m.type})${MCP_HINTS[m.name] ? ' — ' + MCP_HINTS[m.name] : ''}`).join('\n') || '- (yok)'
   const hk = hookPresets.map(h => `- ${h.id}: ${h.title} — ${h.note}`).join('\n')
-  const ga = globalAgents.map(a => `- ${a.name}: ${a.description || ''}`.trim()).join('\n') || '- (yok)'
   let reassess = ''
   if (mode === 'reassess' && current) {
     const list = (arr, f) => (arr || []).map(f).join('\n') || '- (yok)'
     reassess = `
 ## YENİDEN DEĞERLENDİRME
-Bu proje zaten çalışıyor. Mevcut ortamı projenin ŞİMDİKİ hâline göre güncelle: işe yarayanı koru, eksik olanı ekle, artık gereksiz olanı çıkar; CLAUDE.md'yi gerçek dosya yapısı ve komutlarla (package.json script'leri) uyumlu hâle getir. Tam ortamı aynı şemada döndür; "why" alanlarında NEYİN DEĞİŞTİĞİNİ (ya da neden değişmediğini) yaz.
+Bu proje zaten çalışıyor. Mevcut ortamı ve ürün tanımını projenin ŞİMDİKİ hâline göre güncelle: işe yarayanı koru, eksik olanı ekle, artık gereksiz olanı çıkar; CLAUDE.md'yi gerçek dosya yapısı ve komutlarla (package.json script'leri) uyumlu hâle getir. Tam ortamı aynı şemada döndür; "why" alanlarında NEYİN DEĞİŞTİĞİNİ (ya da neden değişmediğini) yaz.
 
 ### Mevcut CLAUDE.md
 \`\`\`markdown
@@ -415,9 +454,6 @@ ${current.claudeMd || ''}\`\`\`
 
 ### Mevcut kurallar
 ${list(current.rules, r => `#### ${r.name}\n${r.content}`)}
-
-### Mevcut ajan rolleri
-${list(current.agents, a => `#### ${a.name}\n${a.content}`)}
 
 ### Mevcut plan
 ${current.plan ? JSON.stringify(current.plan) : '(yok)'}
@@ -442,15 +478,12 @@ ${tpl}
 ## Kurulu skill'ler (id: açıklama)
 ${sk}
 
-## Kurulu genel ajan profilleri (zaten var; aynı işi görüyorsa yeni rol yazma)
-${ga}
-
 ## MCP sunucuları
 ${mc}
 
 ## Hook kalıpları
 ${hk}
-
+${designGuide ? `\n## Tasarım rehberi (frontend-design skill'i — tanımdaki tasarım dilini buna göre yaz)\n${designGuide}\n` : ''}
 SADECE şu JSON'u üret (başka metin yok):
 ${SCHEMA}`
 }
@@ -490,7 +523,6 @@ export function projectSnapshot(dir, { maxFiles = 150 } = {}) {
 }
 
 const TR_ASCII = { 'ı': 'i', 'ü': 'u', 'ş': 's', 'ğ': 'g', 'ö': 'o', 'ç': 'c' }
-const agentSlug = (x) => slug(x).replace(/\./g, '-').slice(0, 48)
 const slug = (x) => String(x || '').toLocaleLowerCase('tr')
   .replace(/[ıüşğöç]/g, (ch) => TR_ASCII[ch])
   .normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -506,7 +538,17 @@ function extractJson(text) {
 }
 
 // Model çıktısı → güvenli öneri. Bilinmeyen ad/kalıp düşer ve `dropped`'da raporlanır.
-export function parseProposal(text, { templates, skillCatalog, mcpCatalog, hookPresets }) {
+// Üretici ve değerlendirici rol profilleri: sistem kurar (model Opus, efor high — kullanıcı
+// kararı), kullanıcı Ajanlar sütunundan gövdeyi/modeli değiştirebilir.
+export function harnessAgents() {
+  return [
+    { name: GENERATOR, content: agentFile({ name: GENERATOR, description: 'Ürün tanımının tamamını tek sürekli oturumda yazan tek geliştirici', body: GENERATOR_BODY }) },
+    { name: EVALUATOR, content: agentFile({ name: EVALUATOR, description: 'Çalışan uygulamayı tarayıcıda kullanıp ölçütlere göre puanlayan bağımsız değerlendirici', body: EVALUATOR_BODY }) },
+  ]
+}
+
+// keepAgents: yeniden değerlendirmede kullanıcının düzenlediği üretici/değerlendirici korunur.
+export function parseProposal(text, { templates, skillCatalog, mcpCatalog, hookPresets, idea = '', keepAgents = null }) {
   const j = extractJson(text)
   if (!j || typeof j.claudeMd !== 'string' || !j.claudeMd.trim()) return null
   const dropped = []
@@ -526,35 +568,81 @@ export function parseProposal(text, { templates, skillCatalog, mcpCatalog, hookP
     if (!NAME_RE.test(name) || rules.some(x => x.name === name)) { dropped.push(`kural: ${r.name}`); continue }
     if (rules.length < 5) rules.push({ name, content: r.content.endsWith('\n') ? r.content : `${r.content}\n` })
   }
-  const agents = []
-  for (const a of Array.isArray(j.agents) ? j.agents : []) {
-    if (!a || typeof a.body !== 'string' || !a.body.trim()) continue
-    const name = agentSlug(a.name)
-    if (!AGENT_NAME_RE.test(name) || agents.some(x => x.name === name)) { dropped.push(`ajan: ${a.name}`); continue }
-    const model = ['sonnet', 'opus', 'haiku'].includes(a.model) ? a.model : 'sonnet'
-    if (agents.length < 4) agents.push({ name, content: agentFile({ name, description: a.description || '', model, body: a.body }) })
-  }
+  const skillIds = new Set(skillCatalog.map(s => s.id))
+  const mcpNames = new Set(mcpCatalog.map(m => m.name))
+  const visual = VISUAL_RE.test(`${idea} ${(Array.isArray(j.plan?.stack) ? j.plan.stack : []).join(' ')}`)
+  const plan = normalizeHarnessPlan(j.plan, { visual })
+  const skills = pick(j.skills, skillIds, 'skill', 5)
+  // Kaynak: üretici teslimden önce kendi işini kontrol eder → görsel projede ekran görüntüsü aracı.
+  if (visual && skillIds.has(VISUAL_SKILL) && !skills.includes(VISUAL_SKILL)) skills.push(VISUAL_SKILL)
   const why = {}
-  // Görevlerdeki ajan adı, rol adıyla aynı biçime getirilir ("3D Animatör" → "3d-animator").
-  const planIn = j.plan && typeof j.plan === 'object'
-    ? { ...j.plan, tasks: (Array.isArray(j.plan.tasks) ? j.plan.tasks : []).map(t => ({ ...t, agent: agentSlug(t?.agent) })) }
-    : null
-  const np = normalizePlan(planIn, agents.map(a => a.name))
-  if (np) dropped.push(...np.dropped)
-  for (const k of ['claudeMd', 'rules', 'agents', 'mcp', 'skills', 'hooks', 'plan']) {
-    if (typeof j.why?.[k] === 'string' && j.why[k].trim()) why[k] = j.why[k].trim().slice(0, 300)
+  for (const k of ['claudeMd', 'rules', 'mcp', 'skills', 'hooks', 'plan']) {
+    if (typeof j.why?.[k] === 'string' && j.why[k].trim()) why[k] = j.why[k].trim().slice(0, 400)
   }
+  const keep = Array.isArray(keepAgents) ? keepAgents.filter(a => a?.name === GENERATOR || a?.name === EVALUATOR) : []
+  const agents = harnessAgents().map(d => keep.find(a => a.name === d.name) || d)
   const tplIds = new Set(templates.map(t => t.id))
   return {
     template: tplIds.has(j.template) ? j.template : null,
     claudeMd: j.claudeMd.endsWith('\n') ? j.claudeMd : `${j.claudeMd}\n`,
     rules,
     agents,
-    mcp: pick(j.mcp, new Set(mcpCatalog.map(m => m.name)), 'MCP', 6),
-    skills: pick(j.skills, new Set(skillCatalog.map(s => s.id)), 'skill', 6),
+    mcp: pick(j.mcp, mcpNames, 'MCP', 3),
+    skills,
     hookPresets: pick(j.hookPresets, new Set(hookPresets.map(h => h.id)), 'hook', 5),
-    plan: np?.plan || null,
+    plan,
     why,
     dropped,
+  }
+}
+
+// Görev bazlı seçim: üst düzey skill/MCP listesi görevlerin kullandıklarının birleşimidir.
+// Hiçbir görevin anmadığı seçim düşer (bağlam yükü, isabetsizlik); görevde anılıp üst
+// listede unutulan eklenir. Plan yoksa (eski/ham öneri) dokunulmaz.
+export function bindSelectionToTasks(p) {
+  for (const [key, label, max] of [['skills', 'skill', 6], ['mcp', 'MCP', 6]]) {
+    const used = []
+    for (const t of p.plan.tasks) for (const x of t[key] || []) if (!used.includes(x)) used.push(x)
+    for (const x of p[key]) if (!used.includes(x)) p.dropped.push(`${label} (hiçbir görev kullanmıyor): ${x}`)
+    p[key] = used.slice(0, max)
+  }
+}
+
+// Görsel arayüzlü projede görsel inceleme görevi garanti edilir (önerici unutsa bile):
+// skill seçilir, arayüz sahibi role son görev olarak eklenir, hedefe dosya kriteri girer.
+export const VISUAL_SKILL = 'builtin:gorsel-inceleme'
+const VISUAL_RE = /site|web|sayfa|landing|aray[üu]z|\bui\b|ux|oyun|game|3d|three|webgl|canvas|gsap|animasyon|parallax|react|vue|svelte|vite|html|css|tasar[ıi]m|portfoly|portfolio|dashboard|panel|vitrin/i
+const UI_TASK_RE = /html|css|aray[üu]z|\bui\b|tasar[ıi]m|stil|style|frontend|ön\s*y[üu]z|sayfa|b[öo]l[üu]m|section|motion|animasyon|g[öo]rsel/i
+export const VISUAL_TASK_TEXT = "Görsel inceleme ve rötuş: gorsel-inceleme skill'ini Skill aracıyla çağır ve yönergesini uygula — projeyi derle, `node .claude/skills/gorsel-inceleme/shot.mjs --mobile` ile masaüstü ve mobil ekran görüntüsü paftalarını al ve oku; proje fikrindeki kalite hedefine göre en önemli sorunları (boş/karanlık alan, kesilen metin, kötü kırpılmış görsel, görünmeyen 3D sahne, mobil taşma, konsol hatası) düzelt, tekrar çek ve karşılaştır (en fazla 3 tur). Her turu .focusroom/gorsel-inceleme.md'ye '## Tur N' başlığıyla yaz."
+export function ensureVisualReview(p, { idea = '', skillIds }) {
+  const plan = p.plan
+  if (!plan || !skillIds.has(VISUAL_SKILL)) return
+  const text = `${idea} ${plan.stack.join(' ')} ${plan.goal} ${plan.tasks.map(t => t.text).join(' ')}`
+  const has = plan.tasks.some(t => t.skills?.includes(VISUAL_SKILL))
+  // Görsel sinyal (fikir/stack) VE en az bir arayüz görevi — salt API projesi ("web API") yakalanmasın.
+  if (!has && !(VISUAL_RE.test(text) && plan.tasks.some(t => UI_TASK_RE.test(`${t.text} ${t.owns.join(' ')}`)))) return
+  if (!has) {
+    const score = new Map()
+    for (const t of plan.tasks) score.set(t.agent, (score.get(t.agent) || 0) + (UI_TASK_RE.test(`${t.text} ${t.owns.join(' ')}`) ? 3 : 1))
+    const owner = [...score.entries()].sort((a, b) => b[1] - a[1])[0][0]
+    const design = [...new Set(plan.tasks.filter(t => t.agent === owner).flatMap(t => t.skills || []))]
+    const skills = [VISUAL_SKILL, ...design.filter(x => x !== VISUAL_SKILL)].slice(0, 6)
+    if (plan.tasks.length < MAX_PLAN_TASKS) {
+      let id = 'VIS-01'
+      for (let n = 2; plan.tasks.some(t => t.id === id); n++) id = `VIS-0${n}`
+      plan.tasks.push({ id, agent: owner, text: VISUAL_TASK_TEXT, dependsOn: plan.tasks.map(t => t.id), owns: [], skills, mcp: [], model: 'opus' })
+    } else {
+      // Görev tavanı dolu: son arayüz görevine yükle.
+      const last = [...plan.tasks].reverse().find(t => t.agent === owner)
+      last.skills = [...new Set([VISUAL_SKILL, ...(last.skills || [])])].slice(0, 6)
+      last.text = `${last.text}\n\nBitirmeden önce: ${VISUAL_TASK_TEXT}`
+      last.model = 'opus'
+    }
+  }
+  // Görsel inceleme görevi göz ve zevk ister: önerici ne yazarsa yazsın Opus'ta koşar.
+  for (const t of plan.tasks) if (t.skills?.includes(VISUAL_SKILL)) t.model = 'opus'
+  if (!p.skills.includes(VISUAL_SKILL)) p.skills = [VISUAL_SKILL, ...p.skills]
+  if (!/gorsel-inceleme\.md/.test(plan.goal)) {
+    plan.goal = `${plan.goal.trim()} Ek kriter: .focusroom/gorsel-inceleme.md var ve en az bir '## Tur' kaydı içeriyor.`
   }
 }

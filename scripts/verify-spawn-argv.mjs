@@ -135,7 +135,7 @@ const AS3_DEFAULTS = {
   'ai-session': { skills: true, effort: null }, roomchat: { skills: true, effort: null },
   bluprint: { skills: true, effort: null },
   // roomsession skills: Aşama 3'te false; kullanıcı kararıyla (ASAMA10) yeniden true.
-  roomsession: { skills: true, effort: 'medium' }, multiagent: { skills: false, effort: 'medium' },
+  roomsession: { skills: true, effort: 'medium' }, multiagent: { skills: false, effort: 'high' },   // multiagent high: kullanıcı kararı 2026-11-30
 }
 function expectedPersistent(opts) {
   const { args, env } = legacyPersistent(opts)
@@ -263,7 +263,15 @@ test('efor: 5 seviye --effort olarak geçer; oto/geçersiz → tile varsayılan�
   for (const v of ['normal', undefined, '', 'bogus', 'ultracode']) {
     assert.equal(effortOf('roomsession', v), 'medium', `roomsession ${v}`)
     assert.equal(effortOf('ai-session', v), null, `ai-session ${v}`)   // bayrak yok → CLI kullanıcı ayarı
+    assert.equal(effortOf('multiagent', v), 'high', `multiagent ${v}`)   // Agent Setups ajanları: high
   }
+})
+test('önerici: varsayılan Opus 5.5 + high efor (kullanıcı kararı 2026-11-30, max çok pahalıydı)', () => {
+  const a = S.oneShot('roomenv-propose', { systemPrompt: 's', prompt: 'p' }, ctx).args
+  assert.equal(a[a.indexOf('--model') + 1], 'opus')
+  assert.equal(a[a.indexOf('--effort') + 1], 'high')
+  const b = S.oneShot('roomenv-propose', { model: 'opus', effort: 'high', systemPrompt: 's', prompt: 'p' }, ctx).args
+  assert.deepEqual(a, b)
 })
 
 // ─── Yardımcılar ──────────────────────────────────────────────────────────────

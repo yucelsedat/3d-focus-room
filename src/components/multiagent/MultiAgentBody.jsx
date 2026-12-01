@@ -1,5 +1,6 @@
 import React from 'react'
 import { ChangeBox, RoundHeader, RoundHistory } from './RoundsPanel'
+import { HarnessPanel } from './HarnessPanel'
 
 // Temalar ve keyframe'ler: ./maTheme.js
 
@@ -71,7 +72,9 @@ export function MultiAgentBody({ ma, th, locked = null, envMode = false, preview
   const round = rounds ? ma.round : null
   const roundPending = round?.status === 'planned'
   const undone = round?.status === 'undone'
-  const uiState = envMode && !ma.running
+  // Planlayıcı → üretici → değerlendirici planı: kendi görünümü (değişiklik turu koşarken değil).
+  const harness = envMode && !!manifest?.harness && !(round && round.n > 0 && (roundPending || ma.running))
+  const uiState = harness ? 'harness' : envMode && !ma.running
     ? (roundPending ? 'planned' : (recall?.status === 'met' || undone) && !preview ? 'done' : manifest ? 'planned' : 'empty')
     : ma.uiState
   // Durmuş/tavanı dolmuş/hatalı koşudan sonra da değişiklik istenebilir (devam yerine).
@@ -100,12 +103,16 @@ export function MultiAgentBody({ ma, th, locked = null, envMode = false, preview
         </div>
       )}
 
+      {uiState === 'harness' && (
+        <HarnessPanel ma={ma} th={th} manifest={manifest} locked={locked} preview={preview} btn={btn} panel={panel} label={label} />
+      )}
+
       {/* EMPTY (envMode) — plan henüz yok */}
       {uiState === 'empty' && (
         <p style={{ color: c.mute, fontSize: fs(17), fontWeight: th.wBody, margin: 0, lineHeight: 1.55 }}>
           <b style={{ color: c.accent, fontWeight: th.wBold }}>Fikir</b> sütununa projeni yaz ve <b style={{ color: c.accent, fontWeight: th.wBold }}>Ortamı öner →</b> de:
-          ajan(lar) <b style={{ color: c.ink, fontWeight: th.wBold }}>Ajanlar</b> sütununda, görev planı burada belirir.
-          İnceleyip <b style={{ color: c.ink, fontWeight: th.wBold }}>Kaydet ve onayla</b> dedikten sonra <b style={{ color: c.accent, fontWeight: th.wBold }}>Başla</b> ekibi doğrudan çalıştırır.
+          ürün tanımı ve değerlendirme ölçütleri burada, üretici ile değerlendirici <b style={{ color: c.ink, fontWeight: th.wBold }}>Ajanlar</b> sütununda belirir.
+          İnceleyip <b style={{ color: c.ink, fontWeight: th.wBold }}>Kaydet ve onayla</b> dedikten sonra <b style={{ color: c.accent, fontWeight: th.wBold }}>Başla</b> üretim ↔ değerlendirme turlarını çalıştırır.
         </p>
       )}
 
@@ -168,7 +175,7 @@ export function MultiAgentBody({ ma, th, locked = null, envMode = false, preview
                 <div style={{ color: c.faint, fontSize: fs(13), fontFamily: th.mono, marginBottom: '4px' }}>{m.agentProfile} · {m.model}</div>
                 {m.tasks.map((t, j) => (
                   <div key={j} style={{ color: c.soft, fontSize: fs(14), fontWeight: th.wBody, lineHeight: 1.4 }}>
-                    ○ {typeof t === 'string' ? t : <>{t.id && <span style={{ color: c.faint, fontSize: fs(12) }}>{t.id}</span>} {t.text}</>}
+                    ○ {typeof t === 'string' ? t : <>{t.id && <span style={{ color: c.faint, fontSize: fs(12) }}>{t.id}</span>} {t.text}<ToolTags t={t} th={th} fs={fs} /></>}
                   </div>
                 ))}
               </div>
@@ -236,7 +243,7 @@ export function MultiAgentBody({ ma, th, locked = null, envMode = false, preview
                 return (
                   <div key={i} style={{ fontSize: fs(15), lineHeight: 1.5, color: t.status === 'done' ? c.ok : isActive ? c.warn : c.faint }}>
                     {t.status === 'done' ? '✅' : isActive ? '⚡' : '○'}{' '}
-                    <span style={{ color: roleColor(t.role) }}>[{t.role}]</span> {t.task}
+                    <span style={{ color: roleColor(t.role) }}>[{t.role}]</span> {t.task}<ToolTags t={t} th={th} fs={fs} />
                   </div>
                 )
               })}
@@ -278,7 +285,7 @@ export function MultiAgentBody({ ma, th, locked = null, envMode = false, preview
             <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
               {tasks.map((t, i) => (
                 <div key={i} style={{ fontSize: fs(14), color: c.ok }}>
-                  ✅ <span style={{ color: roleColor(t.role) }}>[{t.role}]</span> {t.task}
+                  ✅ <span style={{ color: roleColor(t.role) }}>[{t.role}]</span> {t.task}<ToolTags t={t} th={th} fs={fs} />
                 </div>
               ))}
             </div>
@@ -293,5 +300,38 @@ export function MultiAgentBody({ ma, th, locked = null, envMode = false, preview
         </>
       )}
     </>
+  )
+}
+
+// Görevin skill/MCP'leri: atanan (soluk) → çağrıldı (✓ yeşil); atanmadan çağrılan (+) ayrıca.
+// İsabet ölçümü: önerici neyi atadı, worker neyi gerçekten kullandı.
+function ToolTags({ t, th, fs }) {
+  const c = th.c
+  const used = t.used || {}
+  const items = []
+  for (const [kind, sym] of [['skills', '⚑'], ['mcp', '⌁']]) {
+    const assigned = t[kind] || [], u = used[kind] || []
+    for (const x of assigned) items.push({ key: `${kind}:${x}`, text: `${sym} ${x}`, on: u.includes(x), extra: false })
+    for (const x of u) if (!assigned.includes(x)) items.push({ key: `${kind}+${x}`, text: `${sym} ${x}`, on: true, extra: true })
+  }
+  // Görev bazlı model (önerici rolün modelinden farklı atadıysa) — rol başlığındaki modeli ezer.
+  const model = typeof t.model === 'string' ? t.model.split(' ')[0] : null
+  if (!items.length && !model) return null
+  return (
+    <span style={{ display: 'inline-flex', gap: '4px', flexWrap: 'wrap', marginLeft: '6px', verticalAlign: 'middle' }}>
+      {model && (
+        <span title="bu görev rolden farklı modelle koşar" style={{ fontFamily: th.mono, fontSize: fs(11), padding: '0 6px',
+          borderRadius: '999px', lineHeight: 1.6, border: `1px solid ${c.accent}`, color: c.accent, fontWeight: th.wBold }}>
+          {model}
+        </span>
+      )}
+      {items.map(it => (
+        <span key={it.key} title={it.extra ? 'atanmadan çağrıldı' : it.on ? 'atandı ve çağrıldı' : 'atandı, henüz çağrılmadı'}
+          style={{ fontFamily: th.mono, fontSize: fs(11), padding: '0 6px', borderRadius: '999px', lineHeight: 1.6,
+            border: `1px solid ${it.on ? c.ok : c.line}`, color: it.on ? c.ok : c.faint }}>
+          {it.text}{it.on ? (it.extra ? ' +' : ' ✓') : ''}
+        </span>
+      ))}
+    </span>
   )
 }

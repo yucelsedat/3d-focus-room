@@ -22,6 +22,11 @@ function readHeldNotebook() {
 
 export const useStore = create((set) => ({
   activeModal: false,
+  agentChatOpen: false,
+  agentChatMinimized: false,
+  agentChatName: 'Kurulumcu',
+  agentChatTargetId: null,
+  agentIdeaSubmission: null,
   canvasEditorOpen: false,
   canvasEditorMediaId: null,
   selectedTile: null, // { id, position, rotation }
@@ -65,6 +70,12 @@ export const useStore = create((set) => ({
 
   openModal: (tile, edit = null, kind = 'media') => set({ activeModal: true, selectedTile: tile, modalEdit: edit, modalKind: kind }),
   closeModal: () => set({ activeModal: false, selectedTile: null, modalEdit: null }),
+  openAgentChat: (name = 'Kurulumcu', targetId = null) => set({ agentChatOpen: true, agentChatMinimized: false, agentChatName: name, agentChatTargetId: targetId }),
+  submitAgentIdea: (text) => set((state) => ({ agentIdeaSubmission: { id: state.agentChatTargetId, text, token: Date.now() + Math.random() } })),
+  clearAgentIdeaSubmission: (token) => set((state) => state.agentIdeaSubmission?.token === token ? { agentIdeaSubmission: null } : {}),
+  minimizeAgentChat: () => set({ agentChatMinimized: true }),
+  restoreAgentChat: () => set({ agentChatMinimized: false }),
+  closeAgentChat: () => set({ agentChatOpen: false, agentChatMinimized: false }),
   applyLoopSpecEdit: (mediaId, loop) => set((state) => ({ loopSpecEdits: { ...state.loopSpecEdits, [String(mediaId)]: loop } })),
 
   openRoomModal: () => set({ roomModal: true }),

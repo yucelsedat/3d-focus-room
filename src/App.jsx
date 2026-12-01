@@ -9,6 +9,7 @@ import { Crosshair } from './components/Crosshair'
 import { HudNotice } from './components/HudNotice'
 import { EditModal } from './components/EditModal'
 import { RoomModal } from './components/RoomModal'
+import { AgentChatModal } from './components/AgentChatModal'
 import { OuterWalls } from './components/OuterWalls'
 import { MainMenu } from './components/MainMenu'
 import { MediaManager } from './components/MediaManager'
@@ -119,6 +120,7 @@ function App() {
         <LoopIndicator />
         <EditModal />
         <RoomModal />
+        <AgentChatModal />
         <MainMenu />
         <NotebookHost />
       </div>

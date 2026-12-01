@@ -1,0 +1,432 @@
+{
+  "2026-07-04": {
+    "roomsession": {
+      "calls": 6,
+      "input": 6563,
+      "cacheWrite": 149917,
+      "cacheRead": 3871140,
+      "output": 40375
+    },
+    "architect": {
+      "calls": 1,
+      "input": 5666,
+      "cacheWrite": 4892,
+      "cacheRead": 6436,
+      "output": 1526
+    },
+    "multiagent": {
+      "calls": 13,
+      "input": 104,
+      "cacheWrite": 213533,
+      "cacheRead": 2614797,
+      "output": 72667
+    },
+    "verify": {
+      "calls": 4,
+      "input": 120,
+      "cacheWrite": 98352,
+      "cacheRead": 226523,
+      "output": 12902
+    },
+    "orchestrate": {
+      "calls": 1,
+      "input": 3,
+      "cacheWrite": 9285,
+      "cacheRead": 10496,
+      "output": 65
+    }
+  },
+  "2026-07-05": {
+    "multiagent": {
+      "calls": 2,
+      "input": 8,
+      "cacheWrite": 39877,
+      "cacheRead": 38012,
+      "output": 18490,
+      "processedTotal": 96387
+    },
+    "verify": {
+      "calls": 1,
+      "input": 26,
+      "cacheWrite": 35570,
+      "cacheRead": 28018,
+      "output": 1587,
+      "processedTotal": 65201
+    },
+    "roomsession": {
+      "calls": 1,
+      "input": 6869,
+      "cacheWrite": 27915,
+      "cacheRead": 529346,
+      "output": 12059,
+      "processedTotal": 576189
+    }
+  },
+  "2026-07-06": {
+    "roomchat": {
+      "calls": 10,
+      "input": 10212,
+      "cacheWrite": 190780,
+      "cacheRead": 690914,
+      "output": 24897,
+      "processedTotal": 916803
+    },
+    "roomchat-graph": {
+      "calls": 2,
+      "input": 40,
+      "cacheWrite": 59196,
+      "cacheRead": 1469728,
+      "output": 11282,
+      "processedTotal": 1540246
+    }
+  },
+  "2026-07-07": {
+    "roomchat": {
+      "calls": 5,
+      "input": 5826,
+      "cacheWrite": 215886,
+      "cacheRead": 209834,
+      "output": 11341,
+      "processedTotal": 442887
+    },
+    "roomsession": {
+      "calls": 12,
+      "input": 1664,
+      "cacheWrite": 480137,
+      "cacheRead": 2781295,
+      "output": 35666,
+      "processedTotal": 3298762
+    },
+    "projectview-detect": {
+      "calls": 1,
+      "input": 34,
+      "cacheWrite": 11673,
+      "cacheRead": 32549,
+      "output": 1332,
+      "processedTotal": 45588
+    }
+  },
+  "2026-07-08": {
+    "roomsession": {
+      "calls": 3,
+      "input": 7873,
+      "cacheWrite": 233657,
+      "cacheRead": 2580066,
+      "output": 55122,
+      "processedTotal": 2876718
+    },
+    "verify": {
+      "calls": 1,
+      "input": 34,
+      "cacheWrite": 42389,
+      "cacheRead": 64940,
+      "output": 2764,
+      "processedTotal": 110127
+    }
+  },
+  "2026-07-13": {
+    "roomsession": {
+      "calls": 6,
+      "input": 33764,
+      "cacheWrite": 179194,
+      "cacheRead": 2287609,
+      "output": 52980,
+      "processedTotal": 2553547
+    },
+    "verify": {
+      "calls": 5,
+      "input": 226,
+      "cacheWrite": 109315,
+      "cacheRead": 367072,
+      "output": 16385,
+      "processedTotal": 492998
+    }
+  },
+  "2026-07-14": {
+    "roomsession": {
+      "calls": 2,
+      "input": 13550,
+      "cacheWrite": 141193,
+      "cacheRead": 2648354,
+      "output": 62933,
+      "processedTotal": 2866030
+    },
+    "verify": {
+      "calls": 2,
+      "input": 1533,
+      "cacheWrite": 51647,
+      "cacheRead": 164528,
+      "output": 5637,
+      "processedTotal": 223345
+    }
+  },
+  "2026-07-16": {
+    "roomsession": {
+      "calls": 5,
+      "input": 27490,
+      "cacheWrite": 315210,
+      "cacheRead": 5158667,
+      "output": 170021,
+      "processedTotal": 5671388
+    },
+    "verify": {
+      "calls": 5,
+      "input": 282,
+      "cacheWrite": 149973,
+      "cacheRead": 601761,
+      "output": 11585,
+      "processedTotal": 763601
+    }
+  },
+  "2026-07-17": {
+    "roomsession": {
+      "calls": 6,
+      "input": 24985,
+      "cacheWrite": 448628,
+      "cacheRead": 8850573,
+      "output": 168948,
+      "processedTotal": 9493134
+    },
+    "verify": {
+      "calls": 4,
+      "input": 208,
+      "cacheWrite": 103458,
+      "cacheRead": 412007,
+      "output": 9214,
+      "processedTotal": 524887
+    }
+  },
+  "2026-07-18": {
+    "roomsession": {
+      "calls": 3,
+      "input": 8261,
+      "cacheWrite": 147708,
+      "cacheRead": 1722026,
+      "output": 37543,
+      "processedTotal": 1915538
+    },
+    "verify": {
+      "calls": 3,
+      "input": 246,
+      "cacheWrite": 77416,
+      "cacheRead": 524054,
+      "output": 6575,
+      "processedTotal": 608291
+    }
+  },
+  "2026-07-20": {
+    "roomsession": {
+      "calls": 2,
+      "input": 5470,
+      "cacheWrite": 120662,
+      "cacheRead": 2706379,
+      "output": 25298,
+      "processedTotal": 2857809
+    },
+    "verify": {
+      "calls": 2,
+      "input": 180,
+      "cacheWrite": 69264,
+      "cacheRead": 501075,
+      "output": 5570,
+      "processedTotal": 576089
+    }
+  },
+  "2026-07-21": {
+    "roomsession": {
+      "calls": 8,
+      "input": 7388,
+      "cacheWrite": 257494,
+      "cacheRead": 2995408,
+      "output": 88706,
+      "processedTotal": 3348996
+    }
+  },
+  "2026-07-22": {
+    "roomsession": {
+      "calls": 2,
+      "input": 5487,
+      "cacheWrite": 250773,
+      "cacheRead": 9193668,
+      "output": 48569,
+      "processedTotal": 9498497
+    },
+    "verify": {
+      "calls": 2,
+      "input": 1407,
+      "cacheWrite": 63787,
+      "cacheRead": 177632,
+      "output": 8364,
+      "processedTotal": 251190
+    }
+  },
+  "2026-07-26": {
+    "roomsession": {
+      "calls": 1,
+      "input": 0,
+      "cacheWrite": 0,
+      "cacheRead": 0,
+      "output": 0,
+      "processedTotal": 0
+    }
+  },
+  "2026-08-03": {
+    "roomsession": {
+      "calls": 4,
+      "input": 81,
+      "cacheWrite": 67126,
+      "cacheRead": 1816434,
+      "output": 33746,
+      "processedTotal": 1917387
+    }
+  },
+  "2026-11-28": {
+    "roomsession": {
+      "calls": 1,
+      "input": 28,
+      "cacheWrite": 65838,
+      "cacheRead": 630914,
+      "output": 28850,
+      "processedTotal": 725630,
+      "quotaPoints": 0.088563,
+      "cw1h": 65838,
+      "cw5m": 0,
+      "thinking": 7895,
+      "turns": 21,
+      "coldTurns": 1,
+      "toolResultChars": 1000442,
+      "quotaByFamily": {
+        "opus": 0.088563
+      }
+    },
+    "multiagent": {
+      "calls": 6,
+      "input": 84,
+      "cacheWrite": 127319,
+      "cacheRead": 708683,
+      "output": 46810,
+      "processedTotal": 882896,
+      "quotaPoints": 0.089182,
+      "cw1h": 0,
+      "cw5m": 127319,
+      "thinking": 10519,
+      "turns": 49,
+      "coldTurns": 6,
+      "toolResultChars": 957771,
+      "quotaByFamily": {
+        "sonnet": 0.089182
+      }
+    },
+    "verify": {
+      "calls": 4,
+      "input": 34,
+      "cacheWrite": 78978,
+      "cacheRead": 235057,
+      "output": 8545,
+      "processedTotal": 322614,
+      "quotaPoints": 0.001181,
+      "cw1h": 0,
+      "cw5m": 78978,
+      "thinking": 3720,
+      "turns": 24,
+      "coldTurns": 2,
+      "toolResultChars": 123703,
+      "quotaByFamily": {
+        "haiku5": 0.001181
+      }
+    },
+    "architect": {
+      "calls": 1,
+      "input": 2,
+      "cacheWrite": 5767,
+      "cacheRead": 1679,
+      "output": 2461,
+      "processedTotal": 9909,
+      "quotaPoints": 0.007167,
+      "cw1h": 5767,
+      "cw5m": 0,
+      "thinking": 598,
+      "turns": 1,
+      "coldTurns": 1,
+      "toolResultChars": 0,
+      "quotaByFamily": {
+        "opus": 0.007167
+      }
+    },
+    "orchestrate": {
+      "calls": 2,
+      "input": 4,
+      "cacheWrite": 25430,
+      "cacheRead": 9823,
+      "output": 1055,
+      "processedTotal": 36312,
+      "quotaPoints": 0.006237,
+      "cw1h": 0,
+      "cw5m": 25430,
+      "thinking": 0,
+      "turns": 2,
+      "coldTurns": 2,
+      "toolResultChars": 0,
+      "quotaByFamily": {
+        "sonnet": 0.006237
+      }
+    }
+  },
+  "2026-11-29": {
+    "multiagent": {
+      "calls": 16,
+      "input": 154,
+      "cacheWrite": 288103,
+      "cacheRead": 1230380,
+      "output": 100055,
+      "processedTotal": 1618692,
+      "quotaPoints": 0.192207,
+      "cw1h": 0,
+      "cw5m": 288103,
+      "thinking": 25287,
+      "turns": 81,
+      "coldTurns": 16,
+      "toolResultChars": 69288,
+      "quotaByFamily": {
+        "sonnet": 0.192207
+      }
+    },
+    "verify": {
+      "calls": 5,
+      "input": 28,
+      "cacheWrite": 41894,
+      "cacheRead": 120251,
+      "output": 5549,
+      "processedTotal": 167722,
+      "quotaPoints": 0.000679,
+      "cw1h": 0,
+      "cw5m": 41894,
+      "thinking": 1966,
+      "turns": 19,
+      "coldTurns": 5,
+      "toolResultChars": 27414,
+      "quotaByFamily": {
+        "haiku5": 0.000679
+      }
+    },
+    "roomenv-propose": {
+      "calls": 4,
+      "input": 8,
+      "cacheWrite": 32796,
+      "cacheRead": 2632,
+      "output": 17622,
+      "processedTotal": 53058,
+      "quotaPoints": 0.043689,
+      "cw1h": 0,
+      "cw5m": 32796,
+      "thinking": 2627,
+      "turns": 4,
+      "coldTurns": 4,
+      "toolResultChars": 0,
+      "quotaByFamily": {
+        "opus": 0.036194,
+        "sonnet": 0.007495
+      }
+    }
+  }
+}

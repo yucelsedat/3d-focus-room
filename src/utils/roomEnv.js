@@ -5,12 +5,12 @@ export const ROOMENV_SECTIONS = [
   { id: 'idea',     title: 'Fikir',      file: 'ajan ortamı önerir · sen onaylarsın' },
   { id: 'claudeMd', title: 'Talimatlar', file: 'CLAUDE.md' },
   { id: 'rules',    title: 'Kurallar',   file: '.claude/rules/*.md' },
-  { id: 'agents',   title: 'Ajanlar',    file: '.claude/agents/*.md · rol profilleri' },
+  { id: 'agents',   title: 'Ajanlar',    file: '.claude/agents/*.md · üretici + değerlendirici' },
   { id: 'mcp',      title: 'MCP',        file: 'oturum başına seçim' },
   { id: 'skills',   title: "Skill'ler",  file: '.claude/skills/' },
   { id: 'hooks',    title: "Hook'lar",   file: '.claude/settings.json' },
   // Ortam onaylandıktan sonra ekip, önericinin planıyla bu sütundan başlar (eski bağımsız MultiAgent tile'ı).
-  { id: 'multiagent', title: 'MultiAgent', file: 'Ajanlar sütunundaki ekip · plan → Başla', span: 1.5 },
+  { id: 'multiagent', title: 'MultiAgent', file: 'ürün tanımı → üretim ↔ değerlendirme · Başla', span: 1.5 },
 ]
 // Toplam genişlik sütun birimi cinsinden (span'lı sütunlar daha geniş).
 export const ROOMENV_COLS = ROOMENV_SECTIONS.reduce((n, s) => n + (s.span || 1), 0)
@@ -95,4 +95,46 @@ export function applyPresetSelection(settings, chosenIds) {
   }
   for (const p of HOOK_PRESETS) if (chosenIds.includes(p.id)) s = applyHookPreset(s, p)
   return s
+}
+
+// ── Ajan rol profili: model ve efor (frontmatter) ────────────────────────────
+// Kullanıcı kararı (2026-11-30, VS Code karşılaştırması): Agent Setups ajanları
+// varsayılan Opus 5.5 + high eforla çalışır; rol başına başka model/efor seçilebilir.
+// Önerici (2026-11-30 ikinci karar) rolü ve gerekirse tek tek görevleri iş yükünün
+// karmaşıklığına göre Opus / Sonnet / Haiku'ya dağıtır; kullanıcı Ajanlar sütunundan değiştirir.
+export const AGENT_MODELS = ['opus', 'sonnet', 'haiku', 'fable']
+export const PROPOSE_MODELS = ['opus', 'sonnet', 'haiku']   // önericinin atayabildiği modeller
+export function proposedModel(x) {
+  const m = String(x || '').trim().toLowerCase()
+  return PROPOSE_MODELS.includes(m) ? m : null
+}
+export const DEFAULT_AGENT_MODEL = 'opus'
+export const DEFAULT_AGENT_EFFORT = 'high'
+const AGENT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+
+const FM_RE = /^---\r?\n([\s\S]*?)\r?\n---/
+function fmField(content, key) {
+  const fm = FM_RE.exec(content || '')?.[1] || ''
+  return (new RegExp(`^${key}:\\s*(\\S+)`, 'm').exec(fm)?.[1] || '').replace(/["']/g, '')
+}
+// Rolün modeli: frontmatter `model:`; yoksa ya da tanınmıyorsa varsayılan (opus).
+// Tam model kimlikleri (claude-sonnet-5-5 …) olduğu gibi geçer.
+export function agentModelOf(content) {
+  const m = fmField(content, 'model').toLowerCase()
+  if (AGENT_MODELS.includes(m) || /^claude-[a-z0-9.-]+$/.test(m)) return m
+  return DEFAULT_AGENT_MODEL
+}
+// Rolün eforu: frontmatter `effort:`; yoksa varsayılan (high).
+export function agentEffortOf(content) {
+  const e = fmField(content, 'effort').toLowerCase()
+  return AGENT_EFFORTS.includes(e) ? e : DEFAULT_AGENT_EFFORT
+}
+// Frontmatter alanını yaz (yoksa ekle; frontmatter yoksa oluştur). Gövdeye dokunmaz.
+export function setAgentField(content, key, value) {
+  const c = String(content || '')
+  const m = FM_RE.exec(c)
+  if (!m) return `---\n${key}: ${value}\n---\n\n${c.trimStart()}`
+  const re = new RegExp(`^${key}:.*$`, 'm')
+  const fm = re.test(m[1]) ? m[1].replace(re, `${key}: ${value}`) : `${m[1]}\n${key}: ${value}`
+  return `---\n${fm}\n---${c.slice(m[0].length)}`
 }

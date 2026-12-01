@@ -36,7 +36,8 @@ export const TILE_EFFORT_DEFAULTS = {
   roomchat:     null,
   bluprint:     null,
   roomsession:  'medium',
-  multiagent:   'medium',
+  // multiagent: kullanıcı kararı (2026-11-30, VS Code karşılaştırması) — ajanlar Opus 5.5 + high.
+  multiagent:   'high',
 }
 
 export const isEffortLevel = (v) => EFFORT_LEVELS.includes(v)
