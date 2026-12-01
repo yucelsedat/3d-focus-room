@@ -153,6 +153,7 @@ export function EditModal() {
     // Agent Setups: metin tile'ı gibi 4 birimlik sütunlar (fikir · talimat · kural · ajan · MCP ·
     // skill · hook · MultiAgent). MultiAgent ayrı tile olarak eklenmez (eskiler çalışır).
     { id: 'roomenv',     kind: 'agents', label: '🧰 Agent Setups', size: [ROOMENV_W, ROOMENV_H] },
+    { id: 'editor',      kind: 'agents', label: '📝 Editör',       size: [8, 5] },
     { id: 'session',     kind: 'agents', label: '🤖 Session',     size: [6, 4] },
     { id: 'roomchat',    kind: 'agents', label: '🧠 RoomChat',    size: [6, 4] },
     { id: 'roomsession', kind: 'agents', label: '💬 RoomProject', size: [6, 4] },
@@ -297,7 +298,7 @@ export function EditModal() {
   }
 
   // Kopyala/Kes butonları için medya tip etiketleri
-  const mediaTypeLabel = { image: 'Resim', video: 'Video', youtube: 'YouTube', embed: 'Embed', markdown: 'Metin', canvas: 'Canvas', header: 'Başlık', sticky: 'Sticky Not', session: 'AI Session', roomchat: 'Oda Sohbeti', roomsession: 'Oda Projesi', projectview: 'ProjectView', bluprint: 'Blueprint', defter: 'Defter' }
+  const mediaTypeLabel = { image: 'Resim', video: 'Video', youtube: 'YouTube', embed: 'Embed', markdown: 'Metin', canvas: 'Canvas', header: 'Başlık', sticky: 'Sticky Not', session: 'AI Session', roomchat: 'Oda Sohbeti', roomsession: 'Oda Projesi', projectview: 'ProjectView', bluprint: 'Blueprint', defter: 'Defter', editor: 'Editör' }
 
   // Defter sekmesi: kitaplıktan seçilen (ya da yeni oluşturulan) defter duvara metin tile
   // boyutunda (4 × 5) basılır. Tile yalnızca referans tutar: { notebook: 'lib:<id>' }.
@@ -531,6 +532,31 @@ export function EditModal() {
         const d = await r.json()
         if (!r.ok) throw new Error(d.error || 'Agent Setups tile oluşturulamadı')
         addMedia(d)
+        closeModal()
+      } catch (err) {
+        alert(err.message)
+      } finally {
+        setLoading(false)
+        setLoadingStep('')
+      }
+      return
+    }
+
+    if (activeTab === 'editor') {
+      setLoading(true)
+      setLoadingStep('saving')
+      try {
+        const body = new FormData()
+        body.append('tileId', selectedTile.id)
+        body.append('type', 'editor')
+        body.append('width', width)
+        body.append('height', height)
+        body.append('position', JSON.stringify(selectedTile.position))
+        body.append('rotation', JSON.stringify(selectedTile.rotation))
+        const response = await fetch('/api/upload', { method: 'POST', body })
+        const media = await response.json()
+        if (!response.ok) throw new Error(media.error || 'Editör tile oluşturulamadı')
+        addMedia(media)
         closeModal()
       } catch (err) {
         alert(err.message)
@@ -1062,8 +1088,8 @@ export function EditModal() {
                 <div style={s.mediaItem}>
                   <div style={{ flex: 1, marginRight: '10px' }}>
                     <span style={s.mediaItemLabel}>
-                      {m.type === 'video' ? '🎬' : m.type === 'youtube' ? '▶️' : m.type === 'markdown' ? '📝' : m.type === 'canvas' ? '🎨' : m.type === 'session' ? '🤖' : m.type === 'roomchat' ? '🧠' : m.type === 'roomsession' ? '🏗' : m.type === 'projectview' ? '🖥' : m.type === 'bluprint' ? '📐' : m.type === 'multiagent' ? '🤝' : m.type === 'roomenv' ? '🧰' : m.type === 'defter' ? '📒' : m.type === 'sticky' ? '🗒' : m.type === 'header' ? '🔤' : '🖼'}{' '}
-                      {m.type === 'youtube' ? 'YouTube Video' : m.type === 'markdown' ? 'Metin' : m.type === 'canvas' ? 'Canvas' : m.type === 'session' ? 'AI Session' : m.type === 'roomchat' ? 'Oda Sohbeti' : m.type === 'roomsession' ? 'Oda Projesi' : m.type === 'projectview' ? 'ProjectView' : m.type === 'bluprint' ? 'Blueprint' : m.type === 'multiagent' ? 'MultiAgent' : m.type === 'roomenv' ? 'Agent Setups' : m.type === 'defter' ? (defterBook(m)?.book ? `Defter · ${defterBook(m).book.title}` : 'Defter') : m.type === 'sticky' ? 'Sticky Not' : m.type === 'header' ? 'Başlık' : (m.url || '').split('/').pop()}
+                      {m.type === 'video' ? '🎬' : m.type === 'youtube' ? '▶️' : m.type === 'markdown' ? '📝' : m.type === 'editor' ? '📝' : m.type === 'canvas' ? '🎨' : m.type === 'session' ? '🤖' : m.type === 'roomchat' ? '🧠' : m.type === 'roomsession' ? '🏗' : m.type === 'projectview' ? '🖥' : m.type === 'bluprint' ? '📐' : m.type === 'multiagent' ? '🤝' : m.type === 'roomenv' ? '🧰' : m.type === 'defter' ? '📒' : m.type === 'sticky' ? '🗒' : m.type === 'header' ? '🔤' : '🖼'}{' '}
+                      {m.type === 'editor' ? 'Editör' : m.type === 'youtube' ? 'YouTube Video' : m.type === 'markdown' ? 'Metin' : m.type === 'canvas' ? 'Canvas' : m.type === 'session' ? 'AI Session' : m.type === 'roomchat' ? 'Oda Sohbeti' : m.type === 'roomsession' ? 'Oda Projesi' : m.type === 'projectview' ? 'ProjectView' : m.type === 'bluprint' ? 'Blueprint' : m.type === 'multiagent' ? 'MultiAgent' : m.type === 'roomenv' ? 'Agent Setups' : m.type === 'defter' ? (defterBook(m)?.book ? `Defter · ${defterBook(m).book.title}` : 'Defter') : m.type === 'sticky' ? 'Sticky Not' : m.type === 'header' ? 'Başlık' : (m.url || '').split('/').pop()}
                     </span>
                     {(() => {
                       const ref = defterBook(m)
@@ -1750,7 +1776,12 @@ export function EditModal() {
           )}
 
           {/* URL input */}
-          {activeTab !== 'markdown' && activeTab !== 'canvas' && activeTab !== 'header' && activeTab !== 'sticky' && activeTab !== 'session' && activeTab !== 'roomchat' && activeTab !== 'roomsession' && activeTab !== 'projectview' && activeTab !== 'bluprint' && activeTab !== 'slide' && activeTab !== 'defter' && activeTab !== 'multiagent' && activeTab !== 'roomenv' && (
+          {activeTab === 'editor' && (
+            <div style={s.inputGroup}>
+              <p style={s.note}>Bu oda için room-projects klasöründeki metin dosyalarını iki panelli editörde açıp düzenler.</p>
+            </div>
+          )}
+          {activeTab !== 'editor' && activeTab !== 'markdown' && activeTab !== 'canvas' && activeTab !== 'header' && activeTab !== 'sticky' && activeTab !== 'session' && activeTab !== 'roomchat' && activeTab !== 'roomsession' && activeTab !== 'projectview' && activeTab !== 'bluprint' && activeTab !== 'slide' && activeTab !== 'defter' && activeTab !== 'multiagent' && activeTab !== 'roomenv' && (
           <div style={s.inputGroup}>
             <label style={s.label}>
               {activeTab === 'image' ? 'Resim Linki' : activeTab === 'video' ? 'Video Linki' : activeTab === 'embed' ? 'Site URL' : 'YouTube Linki (veya iframe)'}
@@ -1779,7 +1810,7 @@ export function EditModal() {
           )}
 
           {/* File input */}
-          {activeTab !== 'youtube' && activeTab !== 'markdown' && activeTab !== 'embed' && activeTab !== 'canvas' && activeTab !== 'header' && activeTab !== 'sticky' && activeTab !== 'session' && activeTab !== 'roomchat' && activeTab !== 'roomsession' && activeTab !== 'projectview' && activeTab !== 'bluprint' && activeTab !== 'slide' && activeTab !== 'defter' && activeTab !== 'multiagent' && activeTab !== 'roomenv' && (
+          {activeTab !== 'editor' && activeTab !== 'youtube' && activeTab !== 'markdown' && activeTab !== 'embed' && activeTab !== 'canvas' && activeTab !== 'header' && activeTab !== 'sticky' && activeTab !== 'session' && activeTab !== 'roomchat' && activeTab !== 'roomsession' && activeTab !== 'projectview' && activeTab !== 'bluprint' && activeTab !== 'slide' && activeTab !== 'defter' && activeTab !== 'multiagent' && activeTab !== 'roomenv' && (
             <div style={s.inputGroup}>
               <label style={s.label}>
                 {activeTab === 'image' ? 'veya Dosya Seç' : 'veya Video Dosyası Seç'}

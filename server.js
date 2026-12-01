@@ -5356,6 +5356,115 @@ app.post('/api/multiagent', async (req, res) => {
 // ─── Proje Ortamı tile'ı (roomenv) ────────────────────────────────────────────
 // Oda başına tek tile; ortamın kendisi diskte (room-projects/<oda>/, server/roomEnv.js).
 // Tile silinse de ortam kalır — yeniden eklenen tile aynı ayarları gösterir.
+const EDITOR_HIDDEN_DIRS = new Set(['.git', '.worktrees', 'node_modules', 'dist', 'build', '.next', 'coverage'])
+const EDITOR_BINARY_EXTS = new Set(['.7z', '.avif', '.bmp', '.class', '.db', '.dll', '.dylib', '.exe', '.gif', '.gz', '.ico', '.jpeg', '.jpg', '.mp3', '.mp4', '.otf', '.pdf', '.png', '.sqlite', '.svgz', '.tar', '.ttf', '.wasm', '.webp', '.woff', '.woff2', '.zip'])
+const EDITOR_MAX_FILE_BYTES = 2 * 1024 * 1024
+
+async function findEditorMedia(mediaId) {
+  try {
+    const media = await prisma.media.findUnique({ where: { id: BigInt(mediaId) } })
+    return media?.type === 'editor' ? media : null
+  } catch { return null }
+}
+
+function editorRootFor(roomId) {
+  const folder = roomProjectDir(roomId)
+  fs.mkdirSync(folder, { recursive: true })
+  return fs.realpathSync(folder)
+}
+
+function editorRelativePath(value) {
+  if (typeof value !== 'string' || !value.trim() || value.includes('\0')) return null
+  const slashPath = value.replace(/\\/g, '/')
+  if (slashPath.startsWith('/') || /^[a-z]:\//i.test(slashPath)) return null
+  const parts = slashPath.split('/').filter(Boolean)
+  if (!parts.length || parts.some(part => part === '.' || part === '..')) return null
+  return parts.join(path.sep)
+}
+
+function editorResolveFile(root, relative) {
+  const safeRelative = editorRelativePath(relative)
+  if (!safeRelative) return null
+  const resolved = path.resolve(root, safeRelative)
+  const rel = path.relative(root, resolved)
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null
+  try {
+    const real = fs.realpathSync(resolved)
+    if (real !== resolved || !real.startsWith(root + path.sep)) return null
+    return real
+  } catch { return null }
+}
+
+function editorFileEditable(filePath, size) {
+  return size <= EDITOR_MAX_FILE_BYTES && !EDITOR_BINARY_EXTS.has(path.extname(filePath).toLowerCase())
+}
+
+app.get('/api/editor/:mediaId/files', async (req, res) => {
+  const media = await findEditorMedia(req.params.mediaId)
+  if (!media) return res.status(404).json({ error: 'Editör tile bulunamadı' })
+  try {
+    const root = editorRootFor(media.roomId)
+    const files = []
+    const walk = (folder, relative = '') => {
+      for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+        if (entry.isSymbolicLink() || (entry.isDirectory() && EDITOR_HIDDEN_DIRS.has(entry.name))) continue
+        const fullPath = path.join(folder, entry.name)
+        const relPath = relative ? `${relative}/${entry.name}` : entry.name
+        const stat = fs.statSync(fullPath)
+        if (stat.isDirectory()) {
+          files.push({ path: relPath, name: entry.name, type: 'directory' })
+          walk(fullPath, relPath)
+        } else if (stat.isFile()) {
+          files.push({ path: relPath, name: entry.name, type: 'file', size: stat.size, editable: editorFileEditable(entry.name, stat.size) })
+        }
+        if (files.length >= 4000) return
+      }
+    }
+    walk(root)
+    res.json({ roomId: String(media.roomId), root: `room-projects/${media.roomId}`, files })
+  } catch (err) {
+    res.status(500).json({ error: `Dosyalar okunamadı: ${err.message}` })
+  }
+})
+
+app.get('/api/editor/:mediaId/file', async (req, res) => {
+  const media = await findEditorMedia(req.params.mediaId)
+  if (!media) return res.status(404).json({ error: 'Editör tile bulunamadı' })
+  try {
+    const root = editorRootFor(media.roomId)
+    const filePath = editorResolveFile(root, req.query.path)
+    if (!filePath) return res.status(400).json({ error: 'Geçersiz dosya yolu' })
+    const stat = fs.statSync(filePath)
+    if (!stat.isFile()) return res.status(400).json({ error: 'Yalnızca dosyalar açılabilir' })
+    if (!editorFileEditable(filePath, stat.size)) return res.status(415).json({ error: 'Dosya metin düzenleyicide açılmayacak kadar büyük veya ikili biçimde' })
+    const buffer = fs.readFileSync(filePath)
+    if (buffer.includes(0)) return res.status(415).json({ error: 'İkili dosyalar düzenlenemez' })
+    res.json({ path: req.query.path, content: buffer.toString('utf8') })
+  } catch (err) {
+    res.status(500).json({ error: `Dosya açılamadı: ${err.message}` })
+  }
+})
+
+app.put('/api/editor/:mediaId/file', express.text({ type: 'text/plain', limit: '2mb' }), async (req, res) => {
+  const media = await findEditorMedia(req.params.mediaId)
+  if (!media) return res.status(404).json({ error: 'Editör tile bulunamadı' })
+  if (typeof req.body !== 'string') return res.status(400).json({ error: 'Dosya içeriği metin olmalı' })
+  if (Buffer.byteLength(req.body, 'utf8') > EDITOR_MAX_FILE_BYTES) return res.status(413).json({ error: 'Dosya 2 MB sınırını aşıyor' })
+  try {
+    const root = editorRootFor(media.roomId)
+    const filePath = editorResolveFile(root, req.query.path)
+    if (!filePath) return res.status(400).json({ error: 'Geçersiz dosya yolu' })
+    const stat = fs.statSync(filePath)
+    if (!stat.isFile()) return res.status(400).json({ error: 'Yalnızca dosyalar düzenlenebilir' })
+    if (!editorFileEditable(filePath, stat.size)) return res.status(415).json({ error: 'Dosya düzenlenemiyor' })
+    if (req.body.includes('\0')) return res.status(400).json({ error: 'İkili içerik kaydedilemez' })
+    fs.writeFileSync(filePath, req.body, 'utf8')
+    res.json({ saved: true, path: req.query.path, bytes: Buffer.byteLength(req.body, 'utf8') })
+  } catch (err) {
+    res.status(500).json({ error: `Dosya kaydedilemedi: ${err.message}` })
+  }
+})
+
 app.post('/api/roomenv', async (req, res) => {
   const { tileId, width, height, position, rotation } = req.body
   try {

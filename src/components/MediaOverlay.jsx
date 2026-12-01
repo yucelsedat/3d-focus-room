@@ -5,6 +5,7 @@ import HeaderMesh from './HeaderMesh'
 import StickyNoteMesh from './StickyNoteMesh'
 import MultiAgentTile from './MultiAgentTile'
 import RoomEnvTile from './RoomEnvTile'
+import EditorTile from './EditorTile'
 import { MarkdownTile } from './MarkdownTile'
 import { LibraryNotebookTile } from './LibraryNotebookTile'
 import { parseDefterTile } from './notebook/defterTile'
@@ -2692,7 +2693,8 @@ export function MediaOverlay({ id, type, url, width, height, position, rotation,
   const isDefter   = type === 'defter'
   const isMultiAgent = type === 'multiagent'
   const isRoomEnv  = type === 'roomenv'
-  const isGif      = !isVideo && !isYoutube && !isMarkdown && !isEmbed && !isCanvas && !isHeader && !isSticky && !isSession && !isRoomChat && !isRoomSession && !isProjectView && !isBluprint && !isSlide && !isDefter && !isMultiAgent && !isRoomEnv
+  const isEditor   = type === 'editor'
+  const isGif      = !isVideo && !isYoutube && !isMarkdown && !isEmbed && !isCanvas && !isHeader && !isSticky && !isSession && !isRoomChat && !isRoomSession && !isProjectView && !isBluprint && !isSlide && !isDefter && !isMultiAgent && !isRoomEnv && !isEditor
     && typeof url === 'string' && url.toLowerCase().includes('.gif')
 
   const offsetX = (width - 1) / 2
@@ -2719,6 +2721,8 @@ export function MediaOverlay({ id, type, url, width, height, position, rotation,
           <MultiAgentTile id={id} width={width} height={height} />
         ) : isRoomEnv ? (
           <RoomEnvTile id={id} width={width} height={height} />
+        ) : isEditor ? (
+          <EditorTile id={id} width={width} height={height} />
         ) : isDefter ? (
           <DefterTileMesh id={id} content={content} width={width} height={height} />
         ) : isSlide ? (
