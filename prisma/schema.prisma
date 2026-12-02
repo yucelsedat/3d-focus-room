@@ -47,8 +47,17 @@ model Media {
   // Sync-kopya grubu: aynı değeri taşıyan canvas'lar içerik (items/bg) paylaşır
   syncGroupId String?
   room     Room    @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  agentPosition AgentPosition?
 
   @@index([syncGroupId])
+}
+
+model AgentPosition {
+  mediaId BigInt @id
+  x       Float
+  y       Float
+  z       Float
+  media   Media  @relation(fields: [mediaId], references: [id], onDelete: Cascade)
 }
 
 model Door {

@@ -267,6 +267,16 @@ async function bootMigrate() {
   }
 }
 
+async function ensureAgentPositionTable() {
+  await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "AgentPosition" (
+    "mediaId" BIGINT NOT NULL PRIMARY KEY,
+    "x" REAL NOT NULL,
+    "y" REAL NOT NULL,
+    "z" REAL NOT NULL,
+    CONSTRAINT "AgentPosition_mediaId_fkey" FOREIGN KEY ("mediaId") REFERENCES "Media" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+  )`)
+}
+
 // ─── Multer ───────────────────────────────────────────────────────────────────
 // Yüklenen dosya adında path traversal'ı (../ vb.) engelle: dizin bileşenlerini
 // at, yalnızca temel adı kullan. Normal dosya adları değişmeden korunur.
@@ -3854,6 +3864,38 @@ app.post('/api/roomchat/export', async (req, res) => {
 
 // ─── Room Session endpoints (izole proje klasöründe çalışan AI session) ──────
 
+app.get('/api/roomsession/:mediaId/agent-position', async (req, res) => {
+  try {
+    const mediaId = BigInt(req.params.mediaId)
+    const media = await prisma.media.findUnique({ where: { id: mediaId }, select: { type: true } })
+    if (!media || media.type !== 'roomsession') return res.status(404).json({ error: 'Kodcu bulunamadı' })
+    const position = await prisma.agentPosition.findUnique({ where: { mediaId } })
+    res.json({ position: position ? [position.x, position.y, position.z] : null })
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
+app.put('/api/roomsession/:mediaId/agent-position', async (req, res) => {
+  try {
+    const mediaId = BigInt(req.params.mediaId)
+    const position = req.body?.position
+    if (!Array.isArray(position) || position.length !== 3 || !position.every(Number.isFinite)) {
+      return res.status(400).json({ error: 'Geçersiz konum' })
+    }
+    const media = await prisma.media.findUnique({ where: { id: mediaId }, select: { type: true } })
+    if (!media || media.type !== 'roomsession') return res.status(404).json({ error: 'Kodcu bulunamadı' })
+    await prisma.agentPosition.upsert({
+      where: { mediaId },
+      create: { mediaId, x: position[0], y: position[1], z: position[2] },
+      update: { x: position[0], y: position[1], z: position[2] },
+    })
+    res.json({ ok: true })
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
 app.post('/api/roomsession', async (req, res) => {
   const { tileId, width, height, position, rotation, model, effort, permissionMode, loop } = req.body;
   const id = BigInt(Date.now());
@@ -6402,6 +6444,7 @@ function sweepOrphanRoomBooks() {
 }
 
 // ─── Start ────────────────────────────────────────────────────────────────────
+await ensureAgentPositionTable();
 await bootMigrate();
 sweepOrphanRoomBooks();
 setInterval(sweepOrphanRoomBooks, ROOM_BOOK_GRACE_MS).unref();

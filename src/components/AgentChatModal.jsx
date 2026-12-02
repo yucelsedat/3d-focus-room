@@ -47,6 +47,7 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
   const restore = useStore(s => s.restoreAgentChat)
   const summonAgent = useStore(s => s.summonAgent)
   const [busy, setBusy] = useState(false)
+  const [finished, setFinished] = useState(false)
   const [draft, setDraft] = useState('')
   const [messages, setMessages] = useState([])
   const [dockPosition, setDockPosition] = useState(null)
@@ -54,6 +55,16 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const scrollRef = useRef(null)
   const dragRef = useRef(null)
+  const wasBusyRef = useRef(false)
+
+  useEffect(() => {
+    if (wasBusyRef.current && !busy) setFinished(true)
+    wasBusyRef.current = busy
+  }, [busy])
+
+  useEffect(() => {
+    if (!minimized) setFinished(false)
+  }, [minimized])
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
@@ -115,13 +126,15 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
     position: 'fixed', zIndex: 2147483646, display: 'flex', flexDirection: 'column', overflow: 'hidden',
     color: '#e5e7eb', background: '#0b1220', border: '1px solid #334155', borderRadius: 12,
     boxShadow: '0 20px 70px #0009', fontFamily: 'system-ui, sans-serif',
-    width: 'min(560px, calc(100vw - 28px))', height: 'min(460px, calc(100dvh - 28px))', left: '50%', top: '50%', transform: 'translate(-50%, -50%)',
+    width: kind === 'kodcu' ? 'min(760px, calc(100vw - 24px))' : 'min(560px, calc(100vw - 28px))',
+    height: kind === 'kodcu' ? 'calc(100dvh - 16px)' : 'min(460px, calc(100dvh - 28px))',
+    left: '50%', top: '50%', transform: 'translate(-50%, -50%)',
   }
 
   return (
     <>
       {minimized && (
-        <div data-agent-chat-ui style={{ ...shell, width: `min(${DOCK_W}px, calc(100vw - 24px))`, height: 36, ...(dockPosition
+        <div data-agent-chat-ui style={{ ...shell, width: `min(${DOCK_W}px, calc(100vw - 24px))`, height: 36, ...(finished && kind === 'kodcu' ? { animation: 'kodcu-chat-finished 900ms ease-in-out infinite' } : {}), ...(dockPosition
           ? { left: dockPosition.x, top: dockPosition.y, bottom: 'auto', transform: 'translateX(-50%)' }
           : { left: `calc(50% + ${slotOffset}px)`, top: 'auto', bottom: 14, transform: 'translateX(-50%)' }), borderRadius: 7 }}>
           <div onPointerDown={startDragging} onDoubleClick={() => restore(key)} style={{ height: 36, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6, padding: '0 6px 0 10px', background: '#111827', cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none' }}>
@@ -140,6 +153,7 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
           </div>
         </div>
       )}
+      <style>{'@keyframes kodcu-chat-finished { 0%,100% { box-shadow: 0 0 0 0 #5eead400; border-color: #334155; } 50% { box-shadow: 0 0 18px 5px #5eead4cc; border-color: #5eead4; } }'}</style>
       <section data-agent-chat-ui role="dialog" aria-modal={!minimized} aria-hidden={minimized} aria-label={`${label} ile sohbet`} style={{ ...shell, display: minimized ? 'none' : 'flex' }} onMouseDown={event => event.stopPropagation()}>
         <div style={{ height: 48, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '0 12px 0 16px', background: '#111827', borderBottom: '1px solid #283244' }}>
           <span style={{ width: 8, height: 8, borderRadius: 99, background: busy ? '#fbbf24' : '#5eead4', boxShadow: `0 0 10px ${busy ? '#fbbf2488' : '#5eead488'}` }} />

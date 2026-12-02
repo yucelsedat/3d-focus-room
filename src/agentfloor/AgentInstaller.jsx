@@ -34,8 +34,24 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
   const tagRef = useRef()
   const aimedRef = useRef(false)
   const lastSummonTokenRef = useRef(null)
+  const restoredPositionRef = useRef(false)
+  const positionWriteVersionRef = useRef(0)
   const centerNdc = useRef(new THREE.Vector2(0, 0))
   const aimKey = `${chatKind}:${id}`
+
+  useEffect(() => {
+    if (chatKind !== 'kodcu') return undefined
+    const version = positionWriteVersionRef.current
+    fetch(`/api/roomsession/${id}/agent-position`)
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        if (version !== positionWriteVersionRef.current || !Array.isArray(data?.position)) return
+        useStore.getState().setAgentWorldPosition(aimKey, data.position)
+        restoredPositionRef.current = false
+      })
+      .catch(() => {})
+    return undefined
+  }, [chatKind, id, aimKey])
 
   useEffect(() => {
     const root = rootRef.current
@@ -130,6 +146,16 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
       root.rotation.set(0, Math.atan2(tmpN.x, tmpN.z), 0)
     }
     root.scale.setScalar(SCALE)
+    if (chatKind === 'kodcu' && !restoredPositionRef.current) {
+      restoredPositionRef.current = true
+      const savedPosition = useStore.getState().agentWorldPositions[aimKey]
+      if (savedPosition) {
+        root.updateMatrixWorld(true)
+        tmpSummonTarget.set(savedPosition[0], savedPosition[1], savedPosition[2])
+        root.worldToLocal(tmpSummonTarget)
+        character.setSeat({ x: tmpSummonTarget.x, z: tmpSummonTarget.z, yaw: character.root.rotation.y, standing: true }, true)
+      }
+    }
     character.update(Math.min(delta, 0.1), state.clock.elapsedTime, false)
 
     const st = useStore.getState()
@@ -144,6 +170,14 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
       tmpSummonDirection.normalize()
       tmpSummonTarget.addScaledVector(tmpSummonDirection, 1.35)
       tmpSummonTarget.y = 0
+      const worldPosition = tmpSummonTarget.toArray()
+      positionWriteVersionRef.current += 1
+      st.setAgentWorldPosition(aimKey, worldPosition)
+      fetch(`/api/roomsession/${id}/agent-position`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ position: worldPosition }),
+      }).catch(() => {})
       root.worldToLocal(tmpSummonTarget)
       const start = [character.root.position.x, character.root.position.z]
       const destination = [tmpSummonTarget.x, tmpSummonTarget.z]
