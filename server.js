@@ -3990,6 +3990,33 @@ app.get('/api/roomsession/:mediaId/history', async (req, res) => {
   }
 })
 
+app.get('/api/roomsession/:mediaId/folders', async (req, res) => {
+  try {
+    const media = await prisma.media.findUnique({ where: { id: BigInt(req.params.mediaId) } })
+    if (!media || media.type !== 'roomsession') return res.status(404).json({ error: 'Kodcu bulunamadı' })
+    const root = roomProjectDir(media.roomId)
+    fs.mkdirSync(root, { recursive: true })
+    const hidden = new Set(['.git', '.worktrees', 'node_modules', 'dist', 'build', '.next', 'coverage'])
+    const folders = []
+    const walk = (folder, relative = '') => {
+      let entries
+      try { entries = fs.readdirSync(folder, { withFileTypes: true }) } catch { return }
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.isSymbolicLink() || hidden.has(entry.name)) continue
+        const rel = relative ? `${relative}/${entry.name}` : entry.name
+        folders.push(rel)
+        if (folders.length >= 1000) return
+        walk(path.join(folder, entry.name), rel)
+        if (folders.length >= 1000) return
+      }
+    }
+    walk(root)
+    res.json({ folders })
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
 // model/effort/izin ayarlarını güncelle (sohbeti bozmadan)
 app.patch('/api/roomsession/:mediaId/settings', async (req, res) => {
   try {

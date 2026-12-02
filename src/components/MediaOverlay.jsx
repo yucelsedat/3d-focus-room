@@ -1988,7 +1988,10 @@ function DefterMesh({ id, content, width, height }) {
 
 // roomsession tile — SessionMesh ile aynı arayüz, ama odaya özel proje klasöründe
 // çalışan /api/roomsession endpoint'lerine bağlanır.
-function RoomSessionMesh({ id, width, height }) {
+function RoomSessionMesh({ id, width, height, floorAnchor = false }) {
+  if (floorAnchor) {
+    return <AgentInstaller id={id} tileWidth={width} name="Kodcu" role="kodcu" chatKind="kodcu" floorAnchor standX={0} />
+  }
   // Kodcu: tile'ın önünde duran ajan; tıklanınca aynı oturumla sohbet modalı açılır.
   // Tile'ın Html katmanı DOM'da WebGL'in üstünde çizilir (derinlik yok) → karakter tile'ın
   // yatay açıklığına girerse gövdesi/etiketi kaybolur. Bu yüzden sol kenarın hemen dışında durur.
@@ -2706,7 +2709,7 @@ function LoadingMesh({ width, height }) {
   )
 }
 
-export function MediaOverlay({ id, type, url, width, height, position, rotation, content, syncGroupId, syncCount }) {
+export function MediaOverlay({ id, type, url, width, height, position, rotation, content, tileId, syncGroupId, syncCount }) {
   const isVideo    = type === 'video'
   const isYoutube  = type === 'youtube'
   const isMarkdown = type === 'markdown'
@@ -2729,10 +2732,11 @@ export function MediaOverlay({ id, type, url, width, height, position, rotation,
 
   const offsetX = (width - 1) / 2
   const offsetY = (height - 1) / 2
+  const floorKodcu = isRoomSession && /^\d+$/.test(String(tileId ?? ''))
 
   return (
     <group position={position} rotation={rotation}>
-      <group position={[offsetX, offsetY, 0]}>
+      <group position={floorKodcu ? [0, 0, 0] : [offsetX, offsetY, 0]}>
         {isHeader ? (
           <HeaderMesh id={id} content={content} width={width} height={height} />
         ) : isSticky ? (
@@ -2742,7 +2746,7 @@ export function MediaOverlay({ id, type, url, width, height, position, rotation,
         ) : isRoomChat ? (
           <RoomChatMesh id={id} width={width} height={height} />
         ) : isRoomSession ? (
-          <RoomSessionMesh id={id} width={width} height={height} />
+          <RoomSessionMesh id={id} width={width} height={height} floorAnchor={floorKodcu} />
         ) : isProjectView ? (
           <ProjectViewMesh id={id} width={width} height={height} />
         ) : isBluprint ? (

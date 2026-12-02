@@ -15,8 +15,10 @@ const tmpP = new THREE.Vector3()
 const tmpN = new THREE.Vector3()
 const tmpQ = new THREE.Quaternion()
 const tmpPlayer = new THREE.Vector3()
+const tmpSummonTarget = new THREE.Vector3()
+const tmpSummonDirection = new THREE.Vector3()
 
-export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role = 'kurulumcu', chatKind = 'installer', standX = null }) {
+export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role = 'kurulumcu', chatKind = 'installer', standX = null, floorAnchor = false }) {
   // ROOMENV ilk sütunu 4 duvar birimi genişliğinde → varsayılan duruş sütunun merkezi.
   const tileX = standX ?? (-parseFloat(tileWidth) / 2 + 2)
   const seatX = tileX / SCALE
@@ -31,6 +33,7 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
   const pointerRef = useRef(new THREE.Vector2())
   const tagRef = useRef()
   const aimedRef = useRef(false)
+  const lastSummonTokenRef = useRef(null)
   const centerNdc = useRef(new THREE.Vector2(0, 0))
   const aimKey = `${chatKind}:${id}`
 
@@ -114,26 +117,53 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
     probe.getWorldPosition(tmpP)
     probe.getWorldQuaternion(tmpQ)
     tmpN.set(0, 0, 1).applyQuaternion(tmpQ)
-    if (Math.abs(tmpN.y) > 0.5) { root.visible = false; return }
+    const onFloor = floorAnchor && Math.abs(tmpN.y) > 0.5
+    if (Math.abs(tmpN.y) > 0.5 && !floorAnchor) { root.visible = false; return }
     root.visible = true
-    tmpN.y = 0
-    tmpN.normalize()
-    root.position.set(tmpP.x + tmpN.x * 0.05, 0, tmpP.z + tmpN.z * 0.05)
-    root.rotation.set(0, Math.atan2(tmpN.x, tmpN.z), 0)
+    if (onFloor) {
+      root.position.set(tmpP.x, 0, tmpP.z)
+      root.rotation.set(0, 0, 0)
+    } else {
+      tmpN.y = 0
+      tmpN.normalize()
+      root.position.set(tmpP.x + tmpN.x * 0.05, 0, tmpP.z + tmpN.z * 0.05)
+      root.rotation.set(0, Math.atan2(tmpN.x, tmpN.z), 0)
+    }
     root.scale.setScalar(SCALE)
     character.update(Math.min(delta, 0.1), state.clock.elapsedTime, false)
 
+    const st = useStore.getState()
+    const summon = st.agentSummonRequest
+    if (chatKind === 'kodcu' && summon?.key === aimKey && summon.token !== lastSummonTokenRef.current) {
+      lastSummonTokenRef.current = summon.token
+      root.updateMatrixWorld(true)
+      state.camera.getWorldPosition(tmpSummonTarget)
+      state.camera.getWorldDirection(tmpSummonDirection)
+      tmpSummonDirection.y = 0
+      if (tmpSummonDirection.lengthSq() < 1e-6) tmpSummonDirection.set(0, 0, -1)
+      tmpSummonDirection.normalize()
+      tmpSummonTarget.addScaledVector(tmpSummonDirection, 1.35)
+      tmpSummonTarget.y = 0
+      root.worldToLocal(tmpSummonTarget)
+      const start = [character.root.position.x, character.root.position.z]
+      const destination = [tmpSummonTarget.x, tmpSummonTarget.z]
+      character.arrive([start, destination], { x: destination[0], z: destination[1], yaw: 0, standing: true })
+      character.speed = 3.4
+      st.consumeAgentSummon(aimKey, summon.token)
+    }
+
     // Ajan her mesafede oyuncunun konumuna dönük kalır.
     root.updateMatrixWorld(true)
-    tmpPlayer.copy(state.camera.position)
-    root.worldToLocal(tmpPlayer)
-    const desiredYaw = Math.atan2(
-      -(tmpPlayer.x - character.root.position.x),
-      -(tmpPlayer.z - character.root.position.z),
-    )
-    character.root.rotation.y = dampAngle(character.root.rotation.y, desiredYaw, 8, Math.min(delta, 0.1))
+    if (character.mode !== 'walking' && character.mode !== 'leaving') {
+      tmpPlayer.copy(state.camera.position)
+      root.worldToLocal(tmpPlayer)
+      const desiredYaw = Math.atan2(
+        -(tmpPlayer.x - character.root.position.x),
+        -(tmpPlayer.z - character.root.position.z),
+      )
+      character.root.rotation.y = dampAngle(character.root.rotation.y, desiredYaw, 8, Math.min(delta, 0.1))
+    }
     // Fare kilitliyken nişangâh ajanın üstündeyse Crosshair el simgesine döner (yalnız değişince yaz).
-    const st = useStore.getState()
     let aimed = false
     if (document.pointerLockElement && hitTargetRef.current && !(st.agentChatOpen && !st.agentChatMinimized)) {
       hitTargetRef.current.updateWorldMatrix(true, false)
@@ -149,6 +179,7 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
       tagRef.current.position.set(character.root.position.x, 2.45, character.root.position.z)
       tagRef.current.visible = character.root.visible
     }
+    if (hitTargetRef.current) hitTargetRef.current.position.set(character.root.position.x, 0.78, character.root.position.z)
   })
 
   return (
