@@ -6,6 +6,7 @@ import StickyNoteMesh from './StickyNoteMesh'
 import MultiAgentTile from './MultiAgentTile'
 import RoomEnvTile from './RoomEnvTile'
 import EditorTile from './EditorTile'
+import AgentInstaller from '../agentfloor/AgentInstaller'
 import { MarkdownTile } from './MarkdownTile'
 import { LibraryNotebookTile } from './LibraryNotebookTile'
 import { parseDefterTile } from './notebook/defterTile'
@@ -631,8 +632,10 @@ const SESSION_STATUS_BADGE = {
   error:        { text: 'hata',             color: '#ef4444' },
 }
 
-function SessionMesh({ id, width, height, apiBase = '/api/ai-session', icon = '🤖', label = 'Claude' }) {
+function SessionMesh({ id, width, height, apiBase = '/api/ai-session', icon = '🤖', label = 'Claude', children = null }) {
   const currentRoomId = useStore(s => s.currentRoomId)
+  // Kodcu sohbet modalı aynı roomsession oturumuna yazar → bitince geçmişi tazele.
+  const roomSessionSync = useStore(s => s.roomSessionSync)
   const openModal = useStore(s => s.openModal)
   const editedLoop = useStore(s => s.loopSpecEdits[String(id)])
   const w = parseFloat(width)
@@ -803,6 +806,24 @@ function SessionMesh({ id, width, height, apiBase = '/api/ai-session', icon = '�
     }
     return () => { cancelled = true }
   }, [id])
+
+  // Kodcu modalı (aynı oturum) bir tur bitirdi → mesajları sunucudaki geçmişten yeniden kur.
+  useEffect(() => {
+    if (!roomSessionSync || roomSessionSync.source === 'tile' || roomSessionSync.id !== String(id) || streaming) return
+    let cancelled = false
+    fetch(`${apiBase}/${id}/history`)
+      .then(r => r.json())
+      .then(data => {
+        if (cancelled || data.error) return
+        setMessages((data.messages || []).map(m => ({
+          id: m.id, role: m.role === 'assistant' ? 'ai' : m.role,
+          content: m.text, toolName: m.toolName
+        })))
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomSessionSync])
 
   // Bir SSE olayını mesaj/izin/bağlam state'ine uygula. submit ve loop akışı paylaşır.
   const applyStreamEvent = (ev, streamSeenIds) => {
@@ -978,6 +999,7 @@ function SessionMesh({ id, width, height, apiBase = '/api/ai-session', icon = '�
       // Faz E: SSE kapandı — hata rozeti kalıcı, diğerleri boşta'ya döner.
       setSessStatus(s => s === 'error' ? s : 'idle')
       activeAiRef.current = null
+      if (loopable) useStore.getState().bumpRoomSessionSync(id, 'tile')
       setTimeout(() => inputRef.current?.focus(), 50)
     }
   }
@@ -1072,6 +1094,7 @@ function SessionMesh({ id, width, height, apiBase = '/api/ai-session', icon = '�
     <mesh position={[0, 0, 0.02]}>
       <planeGeometry args={[w, h]} />
       <meshBasicMaterial transparent opacity={0} depthWrite={false} side={THREE.DoubleSide} />
+      {children}
       <Html transform position={[0, 0, 0.01]} scale={scaleFactor} style={{ pointerEvents: 'none' }}>
         <style>{`
           @keyframes sBar{0%{left:-40%}100%{left:110%}}
@@ -1966,7 +1989,14 @@ function DefterMesh({ id, content, width, height }) {
 // roomsession tile — SessionMesh ile aynı arayüz, ama odaya özel proje klasöründe
 // çalışan /api/roomsession endpoint'lerine bağlanır.
 function RoomSessionMesh({ id, width, height }) {
-  return <SessionMesh id={id} width={width} height={height} apiBase="/api/roomsession" icon="🏗" label="Proje" />
+  // Kodcu: tile'ın önünde duran ajan; tıklanınca aynı oturumla sohbet modalı açılır.
+  // Tile'ın Html katmanı DOM'da WebGL'in üstünde çizilir (derinlik yok) → karakter tile'ın
+  // yatay açıklığına girerse gövdesi/etiketi kaybolur. Bu yüzden sol kenarın hemen dışında durur.
+  return (
+    <SessionMesh id={id} width={width} height={height} apiBase="/api/roomsession" icon="🏗" label="Proje">
+      <AgentInstaller id={id} tileWidth={width} name="Kodcu" role="kodcu" chatKind="kodcu" standX={-parseFloat(width) / 2 - 1.1} />
+    </SessionMesh>
+  )
 }
 
 // roomchat ve bluprint tile'ları aynı sohbet/üret iskeletini paylaşır; tek fark

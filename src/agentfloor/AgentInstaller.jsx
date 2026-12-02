@@ -6,7 +6,9 @@ import { Character } from './Character'
 import { dampAngle } from './kit'
 import { useStore } from '../store/useStore'
 
-// Agent Setups'ın ilk (Fikir) sütununun önünde bekleyen kalıcı kurulumcu.
+// Bir tile'ın önünde bekleyen kalıcı ajan karakteri; tıklanınca sohbet modalını açar.
+// Varsayılan: Agent Setups'ın ilk (Fikir) sütununun önündeki Kurulumcu. RoomProject
+// tile'ı aynı bileşeni "Kodcu" olarak kullanır (chatKind='kodcu', standX=tile içi x).
 // Karakter tile'ın ömrüne bağlıdır; portal sayesinde tile hareket edince onu izler.
 const SCALE = 1.45
 const tmpP = new THREE.Vector3()
@@ -14,7 +16,10 @@ const tmpN = new THREE.Vector3()
 const tmpQ = new THREE.Quaternion()
 const tmpPlayer = new THREE.Vector3()
 
-export default function AgentInstaller({ id, tileWidth }) {
+export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role = 'kurulumcu', chatKind = 'installer', standX = null }) {
+  // ROOMENV ilk sütunu 4 duvar birimi genişliğinde → varsayılan duruş sütunun merkezi.
+  const tileX = standX ?? (-parseFloat(tileWidth) / 2 + 2)
+  const seatX = tileX / SCALE
   const scene = useThree(s => s.scene)
   const camera = useThree(s => s.camera)
   const canvas = useThree(s => s.gl.domElement)
@@ -25,14 +30,16 @@ export default function AgentInstaller({ id, tileWidth }) {
   const raycasterRef = useRef(new THREE.Raycaster())
   const pointerRef = useRef(new THREE.Vector2())
   const tagRef = useRef()
+  const aimedRef = useRef(false)
+  const centerNdc = useRef(new THREE.Vector2(0, 0))
+  const aimKey = `${chatKind}:${id}`
 
   useEffect(() => {
     const root = rootRef.current
     if (!root) return
-    const character = new Character({ id: `installer-${id}`, role: 'kurulumcu', name: 'Kurulumcu', kind: 'worker' })
+    const character = new Character({ id: `${chatKind}-${id}`, role, name, kind: 'worker' })
     const seat = {
-      // ROOMENV ilk sütunu 4 duvar birimi genişliğinde; sütunun merkezine hizala.
-      x: (-parseFloat(tileWidth) / 2 + 2) / SCALE,
+      x: seatX,
       z: 2.6,
       yaw: 0,
       standing: true,
@@ -44,7 +51,7 @@ export default function AgentInstaller({ id, tileWidth }) {
       character.dispose()
       characterRef.current = null
     }
-  }, [id, tileWidth])
+  }, [id, seatX, role, name, chatKind])
 
   // RoomEnvTile's transformed Html can sit above the WebGL canvas in the DOM.
   // Raycast the installer from document capture so hover/click still works there.
@@ -55,6 +62,12 @@ export default function AgentInstaller({ id, tileWidth }) {
       const st = useStore.getState()
       if (!hitTargetRef.current || (st.agentChatOpen && !st.agentChatMinimized)) return false
       if (event.target instanceof Element && event.target.closest('[data-agent-chat-ui]')) return false
+      // Fare kilitliyken (oyun modu) imleç yok, clientX/Y kilit anında donar → nişangâh = ekran merkezi.
+      if (document.pointerLockElement) {
+        scene.updateMatrixWorld(true)
+        raycasterRef.current.setFromCamera(centerNdc.current, camera)
+        return raycasterRef.current.intersectObject(hitTargetRef.current, false).length > 0
+      }
       const rect = canvas.getBoundingClientRect()
       if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) return false
       pointerRef.current.set(
@@ -80,7 +93,8 @@ export default function AgentInstaller({ id, tileWidth }) {
       event.preventDefault()
       event.stopImmediatePropagation()
       document.body.style.cursor = ''
-      useStore.getState().openAgentChat('Kurulumcu', id)
+      useStore.getState().clearAimedAgent(aimKey)
+      useStore.getState().openAgentChat(name, id, chatKind)
     }
     document.addEventListener('pointermove', onMove, true)
     document.addEventListener('pointerdown', onDown, true)
@@ -88,8 +102,9 @@ export default function AgentInstaller({ id, tileWidth }) {
       document.removeEventListener('pointermove', onMove, true)
       document.removeEventListener('pointerdown', onDown, true)
       document.body.style.cursor = ''
+      useStore.getState().clearAimedAgent(aimKey)
     }
-  }, [camera, canvas, id, scene])
+  }, [camera, canvas, id, scene, name, chatKind, aimKey])
 
   useFrame((state, delta) => {
     const probe = probeRef.current
@@ -108,7 +123,7 @@ export default function AgentInstaller({ id, tileWidth }) {
     root.scale.setScalar(SCALE)
     character.update(Math.min(delta, 0.1), state.clock.elapsedTime, false)
 
-    // Kurulumcu her mesafede oyuncunun konumuna dönük kalır.
+    // Ajan her mesafede oyuncunun konumuna dönük kalır.
     root.updateMatrixWorld(true)
     tmpPlayer.copy(state.camera.position)
     root.worldToLocal(tmpPlayer)
@@ -117,6 +132,19 @@ export default function AgentInstaller({ id, tileWidth }) {
       -(tmpPlayer.z - character.root.position.z),
     )
     character.root.rotation.y = dampAngle(character.root.rotation.y, desiredYaw, 8, Math.min(delta, 0.1))
+    // Fare kilitliyken nişangâh ajanın üstündeyse Crosshair el simgesine döner (yalnız değişince yaz).
+    const st = useStore.getState()
+    let aimed = false
+    if (document.pointerLockElement && hitTargetRef.current && !(st.agentChatOpen && !st.agentChatMinimized)) {
+      hitTargetRef.current.updateWorldMatrix(true, false)
+      raycasterRef.current.setFromCamera(centerNdc.current, state.camera)
+      aimed = raycasterRef.current.intersectObject(hitTargetRef.current, false).length > 0
+    }
+    if (aimed !== aimedRef.current) {
+      aimedRef.current = aimed
+      if (aimed) st.setAimedAgent(aimKey)
+      else st.clearAimedAgent(aimKey)
+    }
     if (tagRef.current) {
       tagRef.current.position.set(character.root.position.x, 2.45, character.root.position.z)
       tagRef.current.visible = character.root.visible
@@ -130,10 +158,9 @@ export default function AgentInstaller({ id, tileWidth }) {
         <group ref={rootRef}>
           <mesh
             ref={hitTargetRef}
-            position={[(-parseFloat(tileWidth) / 2 + 2) / SCALE, 0.78, 2.6]}
-            onClick={(event) => { event.stopPropagation(); useStore.getState().openAgentChat('Kurulumcu', id) }}
-            onPointerOver={() => { document.body.style.cursor = 'pointer' }}
-            onPointerOut={() => { document.body.style.cursor = '' }}
+            position={[seatX, 0.78, 2.6]}
+            // Tıklama/hover yukarıdaki belge yakalayıcısında (serbest imleç + kilitli nişangâh).
+            // R3F olayları kilitliyken donmuş clientX'i kullanır → burada dinlenmez.
           >
             <capsuleGeometry args={[0.42, 0.65, 4, 8]} />
             <meshBasicMaterial transparent opacity={0} depthWrite={false} />
@@ -146,7 +173,7 @@ export default function AgentInstaller({ id, tileWidth }) {
                 boxShadow: '0 4px 14px rgba(0,0,0,0.35)', padding: '5px 12px',
                 font: '800 15px "DM Sans", system-ui, sans-serif', whiteSpace: 'nowrap',
                 userSelect: 'none',
-              }}>Kurulumcu</div>
+              }}>{name}</div>
             </Html>
           </group>
         </group>,
