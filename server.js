@@ -3165,6 +3165,24 @@ function roomProjectDir(roomId) {
   return path.join(ROOM_PROJECTS_ROOT, String(roomId))
 }
 
+const roomTerminals = new Map()
+function terminalMapFor(mediaId) {
+  const key = String(mediaId)
+  let terminals = roomTerminals.get(key)
+  if (!terminals) roomTerminals.set(key, terminals = new Map())
+  return terminals
+}
+function serializeTerminal(terminal) {
+  return { id: terminal.id, name: terminal.name, running: terminal.running, cwd: terminal.cwd, createdAt: terminal.createdAt, history: terminal.history }
+}
+function stopTerminalProcess(terminal) {
+  if (!terminal?.running || !terminal.proc.pid) return
+  try {
+    if (process.platform !== 'win32') process.kill(-terminal.proc.pid, 'SIGTERM')
+    else terminal.proc.kill('SIGTERM')
+  } catch { terminal.proc.kill('SIGTERM') }
+}
+
 // ─── Oda proje ortamı (server/roomEnv.js) ─────────────────────────────────────
 // Her oda kendi proje klasörünü taşır. Agent Setups tile'ı bu klasördeki package.json
 // bağımlılıklarını gösterir; RoomProject bu tile'dan bağımsız çalışabilir.
@@ -3894,6 +3912,112 @@ app.put('/api/roomsession/:mediaId/agent-position', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message })
   }
+})
+
+async function getRoomSessionMedia(mediaId) {
+  const media = await prisma.media.findUnique({ where: { id: BigInt(mediaId) } })
+  return media?.type === 'roomsession' ? media : null
+}
+
+app.get('/api/roomsession/:mediaId/terminals', async (req, res) => {
+  try {
+    if (!await getRoomSessionMedia(req.params.mediaId)) return res.status(404).json({ error: 'Kodcu bulunamadı' })
+    res.json({ terminals: [...terminalMapFor(req.params.mediaId).values()].map(serializeTerminal) })
+  } catch (err) { res.status(400).json({ error: err.message }) }
+})
+
+app.post('/api/roomsession/:mediaId/terminals', async (req, res) => {
+  try {
+    const media = await getRoomSessionMedia(req.params.mediaId)
+    if (!media) return res.status(404).json({ error: 'Kodcu bulunamadı' })
+    const terminals = terminalMapFor(req.params.mediaId)
+    if (terminals.size >= 8) return res.status(409).json({ error: 'Bu Kodcu için en fazla 8 terminal açılabilir' })
+    const cwd = roomProjectDir(media.roomId)
+    fs.mkdirSync(cwd, { recursive: true })
+    const proc = spawn('python3', ['-u', path.join(__dirname, 'server', 'terminalPty.py')], {
+      cwd,
+      env: buildSpawnEnv({ LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', LC_CTYPE: 'C.UTF-8', NO_COLOR: '1', FORCE_COLOR: '0', TERM: 'xterm-256color', PS1: '\\u@kodcu:\\w\\$ ' }),
+      stdio: ['pipe', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+    })
+    proc.stdout.setEncoding('utf8')
+    proc.stderr.setEncoding('utf8')
+    const terminal = {
+      id: randomUUID(), name: `Terminal ${terminals.size + 1}`, cwd,
+      createdAt: new Date().toISOString(), proc, running: true, exitCode: null,
+      output: '', clients: new Set(), history: [], inputBuffer: '',
+    }
+    const append = (chunk) => {
+      const text = chunk.toString()
+      terminal.output = (terminal.output + text).slice(-250_000)
+      for (const client of terminal.clients) client.write(`data: ${JSON.stringify({ type: 'output', text })}\n\n`)
+    }
+    proc.stdout.on('data', append)
+    proc.stderr.on('data', append)
+    proc.on('error', error => append(`\r\nTerminal başlatılamadı: ${error.message}\r\n`))
+    proc.on('close', code => {
+      terminal.running = false
+      terminal.exitCode = code
+      for (const client of terminal.clients) {
+        client.write(`data: ${JSON.stringify({ type: 'exit', code })}\n\n`)
+        client.end()
+      }
+      terminal.clients.clear()
+    })
+    terminals.set(terminal.id, terminal)
+    res.status(201).json(serializeTerminal(terminal))
+  } catch (err) { res.status(400).json({ error: err.message }) }
+})
+
+app.get('/api/roomsession/:mediaId/terminals/:terminalId/output', async (req, res) => {
+  try {
+    if (!await getRoomSessionMedia(req.params.mediaId)) return res.status(404).end()
+    const terminal = terminalMapFor(req.params.mediaId).get(req.params.terminalId)
+    if (!terminal) return res.status(404).end()
+    setSSEHeaders(res)
+    if (terminal.output) res.write(`data: ${JSON.stringify({ type: 'output', text: terminal.output })}\n\n`)
+    if (!terminal.running) {
+      res.write(`data: ${JSON.stringify({ type: 'exit', code: terminal.exitCode })}\n\n`)
+      return res.end()
+    }
+    terminal.clients.add(res)
+    const keepAlive = setInterval(() => res.write(': keep-alive\n\n'), 20_000)
+    res.on('close', () => { clearInterval(keepAlive); terminal.clients.delete(res) })
+  } catch { res.status(500).end() }
+})
+
+app.post('/api/roomsession/:mediaId/terminals/:terminalId/input', async (req, res) => {
+  try {
+    if (!await getRoomSessionMedia(req.params.mediaId)) return res.status(404).json({ error: 'Kodcu bulunamadı' })
+    const terminal = terminalMapFor(req.params.mediaId).get(req.params.terminalId)
+    if (!terminal?.running) return res.status(404).json({ error: 'Terminal çalışmıyor' })
+    if (typeof req.body?.input !== 'string' || req.body.input.length > 20_000) return res.status(400).json({ error: 'Geçersiz komut' })
+    const input = req.body.input
+    if (input.includes('\x03')) terminal.inputBuffer = ''
+    const chunks = (terminal.inputBuffer + input.replace(/\x03/g, '')).split('\n')
+    terminal.inputBuffer = chunks.pop() || ''
+    for (const line of chunks) {
+      const command = line.replace(/\r$/, '').trim()
+      if (command && terminal.history.at(-1) !== command) terminal.history.push(command)
+    }
+    terminal.history = terminal.history.slice(-10)
+    terminal.proc.stdin.write(input)
+    res.json({ ok: true })
+  } catch (err) { res.status(400).json({ error: err.message }) }
+})
+
+app.delete('/api/roomsession/:mediaId/terminals/:terminalId', async (req, res) => {
+  try {
+    if (!await getRoomSessionMedia(req.params.mediaId)) return res.status(404).json({ error: 'Kodcu bulunamadı' })
+    const terminals = terminalMapFor(req.params.mediaId)
+    const terminal = terminals.get(req.params.terminalId)
+    if (!terminal) return res.status(404).json({ error: 'Terminal bulunamadı' })
+    stopTerminalProcess(terminal)
+    for (const client of terminal.clients) client.end()
+    terminal.clients.clear()
+    terminals.delete(terminal.id)
+    res.json({ ok: true })
+  } catch (err) { res.status(400).json({ error: err.message }) }
 })
 
 app.post('/api/roomsession', async (req, res) => {
@@ -6423,6 +6547,7 @@ app.post('/api/bluprint/message', async (req, res) => {
 // Backend kapanırken tüm ProjectView dev server'larını öldür — öksüz npm/vite süreci bırakma.
 function shutdownDevServers() {
   for (const roomId of [...roomDevServers.keys()]) stopRoomServer(roomId);
+  for (const terminals of roomTerminals.values()) for (const terminal of terminals.values()) stopTerminalProcess(terminal);
 }
 process.on('SIGINT',  () => { shutdownDevServers(); process.exit(0); });
 process.on('SIGTERM', () => { shutdownDevServers(); process.exit(0); });
