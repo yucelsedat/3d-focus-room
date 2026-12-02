@@ -20,6 +20,17 @@ function readHeldNotebook() {
   return null
 }
 
+const AGENT_POSITIONS_KEY = 'agentWorldPositions'
+function readAgentWorldPositions() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(AGENT_POSITIONS_KEY) || '{}')
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {}
+    return Object.fromEntries(Object.entries(saved).filter(([, position]) => (
+      Array.isArray(position) && position.length === 3 && position.every(Number.isFinite)
+    )))
+  } catch { return {} }
+}
+
 function chatState(agentChats) {
   return { agentChats, agentChatOpen: agentChats.length > 0, agentChatMinimized: !agentChats.some(c => !c.minimized) }
 }
@@ -33,6 +44,7 @@ export const useStore = create((set) => ({
   agentChatOpen: false,
   agentChatMinimized: false,
   agentSummonRequest: null, // { key, token } — küçültülmüş Kodcu penceresinden agent çağırma
+  agentWorldPositions: readAgentWorldPositions(), // Kodcu'nun son çağrıldığı konum; yenilemede de korunur
   aimedAgent: null, // fare kilitliyken nişangâhın üstünde olduğu ajan ('tür:tile') → Crosshair el simgesi
   roomSessionSync: null,      // { id, source: 'tile'|'modal', token } — modal/tile aynı oturumun geçmişini tazelesin
   agentIdeaSubmission: null,
@@ -86,6 +98,11 @@ export const useStore = create((set) => ({
     return chatState(exists ? chats : [...chats, { key, name, kind, targetId, minimized: false }])
   }),
   summonAgent: (key) => set({ agentSummonRequest: { key, token: Date.now() + Math.random() } }),
+  setAgentWorldPosition: (key, position) => set((state) => {
+    const agentWorldPositions = { ...state.agentWorldPositions, [key]: position }
+    try { localStorage.setItem(AGENT_POSITIONS_KEY, JSON.stringify(agentWorldPositions)) } catch {}
+    return { agentWorldPositions }
+  }),
   consumeAgentSummon: (key, token) => set((state) => (
     state.agentSummonRequest?.key === key && state.agentSummonRequest?.token === token
       ? { agentSummonRequest: null }
