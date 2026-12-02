@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store/useStore'
 import { KodcuChat } from './KodcuChat'
+import { TerminalPanel } from './TerminalPanel'
 
 // Ajan sohbet pencereleri. Her ajan (tür + tile) kendi penceresini ve durumunu taşır;
 // aynı anda en çok biri açıktır, diğerleri ekranın altında küçültülmüş durur. Küçültülen
@@ -46,6 +47,7 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
   const minimize = useStore(s => s.minimizeAgentChat)
   const restore = useStore(s => s.restoreAgentChat)
   const summonAgent = useStore(s => s.summonAgent)
+  const openAgentChat = useStore(s => s.openAgentChat)
   const [busy, setBusy] = useState(false)
   const [finished, setFinished] = useState(false)
   const [draft, setDraft] = useState('')
@@ -126,8 +128,8 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
     position: 'fixed', zIndex: 2147483646, display: 'flex', flexDirection: 'column', overflow: 'hidden',
     color: '#e5e7eb', background: '#0b1220', border: '1px solid #334155', borderRadius: 12,
     boxShadow: '0 20px 70px #0009', fontFamily: 'system-ui, sans-serif',
-    width: kind === 'kodcu' ? 'min(760px, calc(100vw - 24px))' : 'min(560px, calc(100vw - 28px))',
-    height: kind === 'kodcu' ? 'calc(100dvh - 16px)' : 'min(460px, calc(100dvh - 28px))',
+    width: kind === 'terminal' ? 'min(1080px, calc(100vw - 24px))' : kind === 'kodcu' ? 'min(760px, calc(100vw - 24px))' : 'min(560px, calc(100vw - 28px))',
+    height: kind === 'terminal' ? 'min(720px, calc(100dvh - 24px))' : kind === 'kodcu' ? 'calc(100dvh - 16px)' : 'min(460px, calc(100dvh - 28px))',
     left: '50%', top: '50%', transform: 'translate(-50%, -50%)',
   }
 
@@ -158,14 +160,18 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
         <div style={{ height: 48, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '0 12px 0 16px', background: '#111827', borderBottom: '1px solid #283244' }}>
           <span style={{ width: 8, height: 8, borderRadius: 99, background: busy ? '#fbbf24' : '#5eead4', boxShadow: `0 0 10px ${busy ? '#fbbf2488' : '#5eead488'}` }} />
           {kind === 'kodcu' && <span aria-hidden="true" style={{ fontSize: 17 }}>👤</span>}
-          <strong style={{ flex: 1, color: '#f1f5f9', font: '700 14px system-ui, sans-serif' }}>{label}</strong>
+          {kind === 'terminal' && <span aria-hidden="true" style={{ color: '#5eead4', font: '700 14px ui-monospace, monospace' }}>{'>_'}</span>}
+          <strong style={{ flex: 1, color: '#f1f5f9', font: '700 14px system-ui, sans-serif' }}>{kind === 'terminal' ? 'Terminal' : label}</strong>
           {kind === 'kodcu' && (
-            <button
-              type="button" title="Kodcu ayarları" aria-label="Kodcu ayarları"
-              aria-expanded={settingsOpen} aria-controls={`kodcu-settings-${key}`}
-              style={{ ...buttonStyle, color: settingsOpen ? '#5eead4' : '#cbd5e1', fontSize: 18 }}
-              onClick={() => setSettingsOpen(open => !open)}
-            >⚙</button>
+            <>
+              <button type="button" title="Terminali aç" aria-label="Terminali aç" onClick={() => openAgentChat('Terminal', targetId, 'terminal')} style={{ ...buttonStyle, width: 'auto', padding: '0 9px', border: '1px solid #334155', font: '700 12px ui-monospace, monospace' }}>{'>_'} Terminal</button>
+              <button
+                type="button" title="Kodcu ayarları" aria-label="Kodcu ayarları"
+                aria-expanded={settingsOpen} aria-controls={`kodcu-settings-${key}`}
+                style={{ ...buttonStyle, color: settingsOpen ? '#5eead4' : '#cbd5e1', fontSize: 18 }}
+                onClick={() => setSettingsOpen(open => !open)}
+              >⚙</button>
+            </>
           )}
           <button type="button" title="Küçült" aria-label="Küçült" style={buttonStyle} onClick={() => minimize(key)} onMouseEnter={e => { e.currentTarget.style.background = '#273244' }} onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}>
             <span style={{ fontSize: 23, lineHeight: '15px', transform: 'translateY(-4px)' }}>−</span>
@@ -174,6 +180,8 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
         </div>
         {kind === 'kodcu' ? (
           <KodcuChat mediaId={targetId} active={!minimized} onBusyChange={setBusy} settingsOpen={settingsOpen} settingsId={`kodcu-settings-${key}`} />
+        ) : kind === 'terminal' ? (
+          <TerminalPanel mediaId={targetId} />
         ) : (
           <>
             <div ref={scrollRef} style={{ flex: 1, overflowY: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
