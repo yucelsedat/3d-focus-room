@@ -20,12 +20,20 @@ function readHeldNotebook() {
   return null
 }
 
+function chatState(agentChats) {
+  return { agentChats, agentChatOpen: agentChats.length > 0, agentChatMinimized: !agentChats.some(c => !c.minimized) }
+}
+
 export const useStore = create((set) => ({
   activeModal: false,
+  // Ajan sohbetleri: her ajan (tür + tile) kendi penceresi; aynı anda en çok biri açık,
+  // diğerleri küçültülmüş olarak ekranda kalır. kind: 'installer' (Kurulumcu) | 'kodcu' (Kodcu).
+  agentChats: [], // [{ key, name, kind, targetId, minimized }]
+  // Türetilmiş (eski tüketiciler için): open = en az bir sohbet var, minimized = açık pencere yok.
   agentChatOpen: false,
   agentChatMinimized: false,
-  agentChatName: 'Kurulumcu',
-  agentChatTargetId: null,
+  aimedAgent: null, // fare kilitliyken nişangâhın üstünde olduğu ajan ('tür:tile') → Crosshair el simgesi
+  roomSessionSync: null,      // { id, source: 'tile'|'modal', token } — modal/tile aynı oturumun geçmişini tazelesin
   agentIdeaSubmission: null,
   canvasEditorOpen: false,
   canvasEditorMediaId: null,
@@ -70,12 +78,22 @@ export const useStore = create((set) => ({
 
   openModal: (tile, edit = null, kind = 'media') => set({ activeModal: true, selectedTile: tile, modalEdit: edit, modalKind: kind }),
   closeModal: () => set({ activeModal: false, selectedTile: null, modalEdit: null }),
-  openAgentChat: (name = 'Kurulumcu', targetId = null) => set({ agentChatOpen: true, agentChatMinimized: false, agentChatName: name, agentChatTargetId: targetId }),
-  submitAgentIdea: (text) => set((state) => ({ agentIdeaSubmission: { id: state.agentChatTargetId, text, token: Date.now() + Math.random() } })),
+  openAgentChat: (name = 'Kurulumcu', targetId = null, kind = 'installer') => set((state) => {
+    const key = `${kind}:${targetId}`
+    const exists = state.agentChats.some(c => c.key === key)
+    const chats = state.agentChats.map(c => ({ ...c, minimized: c.key !== key }))
+    return chatState(exists ? chats : [...chats, { key, name, kind, targetId, minimized: false }])
+  }),
+  setAimedAgent: (key) => set((state) => state.aimedAgent === key ? {} : { aimedAgent: key }),
+  // Yalnız hâlâ bu ajana nişan alınıyorsa temizle (başka ajanın işaretini silme).
+  clearAimedAgent: (key) => set((state) => state.aimedAgent === key ? { aimedAgent: null } : {}),
+  bumpRoomSessionSync: (id, source) => set({ roomSessionSync: { id: String(id), source, token: Date.now() + Math.random() } }),
+  submitAgentIdea: (targetId, text) => set({ agentIdeaSubmission: { id: targetId, text, token: Date.now() + Math.random() } }),
   clearAgentIdeaSubmission: (token) => set((state) => state.agentIdeaSubmission?.token === token ? { agentIdeaSubmission: null } : {}),
-  minimizeAgentChat: () => set({ agentChatMinimized: true }),
-  restoreAgentChat: () => set({ agentChatMinimized: false }),
-  closeAgentChat: () => set({ agentChatOpen: false, agentChatMinimized: false }),
+  minimizeAgentChat: (key) => set((state) => chatState(state.agentChats.map(c => c.key === key ? { ...c, minimized: true } : c))),
+  // Bir pencereyi açınca açık olan diğeri küçülür (sıralama korunur → dock yerleri zıplamaz).
+  restoreAgentChat: (key) => set((state) => chatState(state.agentChats.map(c => ({ ...c, minimized: c.key !== key })))),
+  closeAgentChat: (key) => set((state) => chatState(state.agentChats.filter(c => c.key !== key))),
   applyLoopSpecEdit: (mediaId, loop) => set((state) => ({ loopSpecEdits: { ...state.loopSpecEdits, [String(mediaId)]: loop } })),
 
   openRoomModal: () => set({ roomModal: true }),
