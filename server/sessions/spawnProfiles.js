@@ -182,27 +182,6 @@ export const ONESHOT = {
     ],
   },
 
-  // Proje Ortamı önericisi: fikir → CLAUDE.md + kural/MCP/skill/hook önerisi (JSON).
-  // Araçsız (--tools ""), MCP'siz, izole; bağlam = sistem yönergesi + katalog. Tek tur.
-  // Kullanıcı kararı (2026-11-30): tek seçenek Opus 5.5 + high efor (max: tek çağrı ~%0.21 kota) — öneri tüm koşunun
-  // ekibini, planını ve skill/MCP seçimini belirliyor; isabet maliyetten önemli.
-  'roomenv-propose': {
-    usageType: 'roomenv-propose',
-    env: TTL_5M,
-    build: ({ model, effort, systemPrompt, prompt }, ctx) => [
-      ...PRINT_STREAM, '--max-turns', '2',
-      '--model', cliModel(model || 'opus'),
-      '--tools', '',
-      STABLE_PREFIX,
-      NO_PERSIST,
-      ...ctx.mcpArgs('architect'),
-      '--append-system-prompt', systemPrompt,
-      ...ISOLATE_FULL, ...effortArgs(effort || 'high'),
-      SKIP_PERMS,
-      prompt,
-    ],
-  },
-
   // Değişiklik turu planlayıcısı (DEGISIKLIK-TURU-PLAN.md Aşama 2): istek + proje özeti →
   // mevcut ekibe artımlı görev planı (JSON). Önericiyle aynı yapı: araçsız, izole, tek tur.
   'round-plan': {

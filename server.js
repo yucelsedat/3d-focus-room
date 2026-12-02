@@ -24,8 +24,7 @@ import * as RoomEnv from './server/roomEnv.js';
 import * as Rounds from './server/maRounds.js';
 import * as Harness from './server/harness.js';
 import { startApp, playwrightMcpServer } from './server/harnessApp.js';
-import { ROOMENV_TEMPLATES } from './server/roomEnvTemplates.js';
-import { HOOK_PRESETS, agentModelOf, agentEffortOf, AGENT_MODELS, DEFAULT_AGENT_MODEL } from './src/utils/roomEnv.js';
+import { agentModelOf, agentEffortOf, AGENT_MODELS, DEFAULT_AGENT_MODEL } from './src/utils/roomEnv.js';
 import { normalizeTaskGraph, pickWave } from './server/maGraph.js';
 import { sanitizeTimeline, createEmptyTimeline, sanitizeTimelineName, noteToText, itemAssetUrls, TL_LIMITS } from './src/utils/timelineModel.js';
 import { normalizeEffortSetting, isEffortLevel } from './src/utils/effort.js';
@@ -2615,10 +2614,8 @@ class PersistentSession {
     if (tile === 'roomsession' || tile === 'multiagent') killOrphanSessionsIn(this.cwd)
     // Aşama 2: argv + env (model, MCP profili, partial stream, sys, tool kısıtı,
     // bütçe, izin modu, --resume, efor, cache TTL) spawnProfiles.persistent'te.
-    // Oda proje ortamı: oda tile'ları (roomsession/multiagent) odanın kendi CLAUDE.md /
-    // MCP / skill / hook'larıyla koşar. Ortam her spawn'da diskten taze okunur → ortam
-    // kaydı sonrası respawn (evictRoomSessions) yeni ayarları alır. Kapı (requireRoomEnv)
-    // ortamsız başlatmayı zaten engeller; yine de null ise eski profil.
+    // MultiAgent varsa oda ortamı ayarlarıyla çalışır. RoomProject bu ortam olmadan da
+    // başlar; roomEnv null olduğunda standart oturum profiline düşer.
     const roomEnv = (tile === 'roomsession' || tile === 'multiagent') ? roomEnvSpawn(roomIdForCwd(this.cwd), this.mcpExtra) : null
     const { args: a, env: envOverrides } = Spawn.persistent({
       tile, settings: this.settings, sys: this.sys, maxTurns: this.maxTurns,
@@ -3159,9 +3156,8 @@ function roomProjectDir(roomId) {
 }
 
 // ─── Oda proje ortamı (server/roomEnv.js) ─────────────────────────────────────
-// Her oda kendi CLAUDE.md / kurallar / hook / MCP / skill setini taşır; düzenleme
-// "Proje Ortamı" tile'ında (roomenv). Oda Projesi ve MultiAgent ortam onaylanmadan
-// başlamaz (kullanıcı kararı 2026-11-29: tam zorunlu).
+// Her oda kendi proje klasörünü taşır. Agent Setups tile'ı bu klasördeki package.json
+// bağımlılıklarını gösterir; RoomProject bu tile'dan bağımsız çalışabilir.
 const USER_SKILLS_ROOT = path.join(os.homedir(), '.claude', 'skills')
 const PLUGINS_FILE = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
 function readGlobalClaudeCfg() {
@@ -3194,7 +3190,7 @@ function roomEnvSpawn(roomId, extra = null) {
   return { mcpArgs, skills: info.skills, mcp: Object.keys(mcpServers) }
 }
 
-// Kapı: ortam hazır değilse 409 + ENV_REQUIRED (istemci kullanıcıyı tile'a yönlendirir).
+// Legacy Agent Setups / MultiAgent endpoints için ortam kapısı.
 function requireRoomEnv(res, roomId) {
   const st = RoomEnv.envStatus(roomProjectDir(roomId))
   if (st.ready) return true
@@ -3859,7 +3855,6 @@ app.post('/api/roomchat/export', async (req, res) => {
 // ─── Room Session endpoints (izole proje klasöründe çalışan AI session) ──────
 
 app.post('/api/roomsession', async (req, res) => {
-  if (!requireRoomEnv(res, activeRoomId)) return   // proje ortamı kapısı (tam zorunlu)
   const { tileId, width, height, position, rotation, model, effort, permissionMode, loop } = req.body;
   const id = BigInt(Date.now());
   try {
@@ -4020,8 +4015,6 @@ app.post('/api/roomsession/message', async (req, res) => {
   let media
   try { media = await prisma.media.findUnique({ where: { id: BigInt(mediaId) } }) } catch {}
   if (!media || media.type !== 'roomsession') return res.status(404).json({ error: 'Oda projesi bulunamadı' })
-  if (!requireRoomEnv(res, media.roomId)) return   // proje ortamı kapısı
-
   const settings = parseSessionContent(media.content)
   const dir = roomProjectDir(media.roomId)
   try { fs.mkdirSync(dir, { recursive: true }) } catch {}
@@ -4457,9 +4450,6 @@ app.post('/api/roomsession/:mediaId/loop/start', async (req, res) => {
   let media
   try { media = await prisma.media.findUnique({ where: { id: BigInt(req.params.mediaId) } }) } catch {}
   if (!media || media.type !== 'roomsession') return res.status(404).json({ error: 'Oda projesi bulunamadı' })
-  // Proje ortamı kapısı (çalışan döngüye yeniden bağlanma serbest).
-  if (!loopPool.get(String(req.params.mediaId))?.running && !requireRoomEnv(res, media.roomId)) return
-
   const settings = parseSessionContent(media.content)
   const spec = settings.loop
   if (!spec || !spec.goal || !spec.goal.trim()) {
@@ -5520,102 +5510,105 @@ async function findRoomEnvMedia(mediaId) {
 
 app.get('/api/roomenv/:mediaId', async (req, res) => {
   const media = await findRoomEnvMedia(req.params.mediaId)
-  if (!media) return res.status(404).json({ error: 'Agent Setups tile\'ı bulunamadı' })
-  const dir = roomProjectDir(media.roomId)
-  // Katalogta kaynak yolu (src) istemciye gitmez; MCP'de yalnız ad + tür.
-  const skills = roomSkillCatalog().map(({ id, name, source, description, dir: d }) => ({ id, name, source, description, dir: d }))
-  let globalMd = ''
-  try { globalMd = fs.readFileSync(path.join(os.homedir(), '.claude', 'CLAUDE.md'), 'utf8') } catch {}
-  res.json({
-    roomId: media.roomId,
-    env: { ...RoomEnv.readEnv(dir), idea: RoomEnv.readEnv(dir).idea || roomEnvTileContent(media).idea || '' },
-    catalog: { skills, mcp: roomMcpCatalog() },
-    templates: [
-      ...ROOMENV_TEMPLATES.map(({ id, title, summary, content }) => ({ id, title, summary, content })),
-      ...(globalMd ? [{ id: 'global', title: 'Global talimatlarım', summary: '~/.claude/CLAUDE.md', content: globalMd }] : []),
-    ],
-  })
+  if (!media) return res.status(404).json({ error: "Agent Setups tile'ı bulunamadı" })
+  res.json(roomEnvProjectPayload(media.roomId))
 })
 
-// Önerici ajan: fikir → ortam önerisi (KAYDETMEZ; tile alanlarına dolar, kullanıcı onaylar).
-// mode 'reassess': mevcut ortam + projenin şimdiki hâli → güncellenmiş öneri.
-// Fikir taslak olarak tile içeriğine yazılır (sayfa yenilenince kaybolmasın).
-const roomEnvProposing = new Set()
-// Kaynak: planlayıcı frontend-design skill'ini okuyup tanımdaki tasarım dilini ona göre yazar.
-// Önerici araçsız tek çağrı olduğu için skill metni istemine eklenir (katalogda varsa).
-function designGuideText(skillCatalog) {
-  const s = skillCatalog.find(x => /(^|:)frontend-design$/.test(x.id) && x.source !== 'Focus Room')
-  if (!s?.src) return ''
-  try {
-    const t = fs.readFileSync(path.join(s.src, 'SKILL.md'), 'utf8').replace(/^---[\s\S]*?\n---\n/, '').trim()
-    return t.slice(0, 14000)
-  } catch { return '' }
-}
-
-app.post('/api/roomenv/:mediaId/propose', async (req, res) => {
-  const media = await findRoomEnvMedia(req.params.mediaId)
-  if (!media) return res.status(404).json({ error: 'Agent Setups tile\'ı bulunamadı' })
-  const mode = req.body?.mode === 'reassess' ? 'reassess' : 'new'
-  const dir = roomProjectDir(media.roomId)
-  const current = mode === 'reassess' ? RoomEnv.readEnv(dir) : null
-  if (mode === 'reassess' && !current.confirmedAt) return res.status(400).json({ error: 'Yeniden değerlendirme için önce ortamı kaydet.' })
-  const idea = String(req.body?.idea || current?.idea || '').trim()
-  if (mode === 'new' && idea.length < 10) return res.status(400).json({ error: 'Proje fikrini birkaç cümleyle yaz.' })
-  if (idea.length > 20000) return res.status(400).json({ error: 'Fikir metni çok uzun.' })
-  const key = String(media.id)
-  if (roomEnvProposing.has(key)) return res.status(409).json({ error: 'Öneri zaten hazırlanıyor.' })
-  roomEnvProposing.add(key)
-  try {
-    if (idea) {
-      prisma.media.findUnique({ where: { id: media.id } })   // taze oku: MultiAgent sütunu (ma) korunsun
-        .then(cur => prisma.media.update({ where: { id: media.id }, data: { content: JSON.stringify({ ...roomEnvTileContent(cur || media), idea }) } }))
-        .catch(err => console.error('[roomenv] fikir taslağı kaydedilemedi:', err.message))
-    }
-    const catalogs = { templates: ROOMENV_TEMPLATES, skillCatalog: roomSkillCatalog(), mcpCatalog: roomMcpCatalog(), hookPresets: HOOK_PRESETS }
-    const prompt = RoomEnv.buildProposePrompt({
-      idea, ...catalogs, mode, current,
-      project: mode === 'reassess' ? RoomEnv.projectSnapshot(dir) : null,
-      designGuide: designGuideText(catalogs.skillCatalog),
-    })
-    // Kullanıcı kararı (2026-11-30): önerici yalnız Opus 5.5 + high (istemcinin model alanı yok sayılır).
-    // max ölçüldü: tek çağrı 96.7K çıktı token, haftalık ~%0.21 — koşunun %43'ü.
-    const model = 'opus', effort = 'high'
-    const sp = Spawn.oneShot('roomenv-propose', { model, effort, systemPrompt: RoomEnv.PROPOSE_SYSTEM, prompt }, SPAWN_CTX)
-    // Nötr cwd: oda klasöründe koşsa odanın mevcut CLAUDE.md'si (ve ortam yoksa
-    // uygulamanın kendi CLAUDE.md'si) bağlama girerdi.
-    const { text, failed, quota } = await runClaudeCapture(sp.args, { cwd: os.tmpdir(), usageType: sp.usageType, envOverrides: sp.env })
-    if (failed && !text) return res.status(502).json({ error: `Öneri alınamadı: ${failed}` })
-    const proposal = RoomEnv.parseProposal(text, { ...catalogs, idea, keepAgents: current?.agents || null })
-    if (!proposal) return res.status(502).json({ error: 'Ajan geçerli bir öneri üretemedi — fikri biraz netleştirip tekrar dene.' })
-    console.error(`[roomenv] öneri (${mode}) oda=${media.roomId} model=${model} şablon=${proposal.template} ölçütler=[${proposal.plan?.criteria?.map(c => c.id)}] tanım=${proposal.plan?.spec?.length || 0}kr mcp=[${proposal.mcp}] skills=[${proposal.skills}] düşen=${proposal.dropped.length}`)
-    res.json({ proposal, model, effort, mode, quotaPoints: quota?.points ?? null })
-  } catch (err) {
-    console.error('[roomenv] öneri hatası:', err)
-    res.status(500).json({ error: err.message })
-  } finally {
-    roomEnvProposing.delete(key)
+function roomEnvProjectPayload(roomId) {
+  const dir = roomProjectDir(roomId)
+  let packageJson = null, settings = {}
+  try { packageJson = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) } catch {}
+  try { settings = JSON.parse(fs.readFileSync(path.join(dir, '.claude', 'settings.json'), 'utf8')) } catch {}
+  const env = RoomEnv.readEnv(dir)
+  return {
+    roomId, hasPackageJson: !!packageJson,
+    packageJson: packageJson ? {
+      dependencies: packageJson.dependencies || {}, devDependencies: packageJson.devDependencies || {},
+      optionalDependencies: packageJson.optionalDependencies || {}, peerDependencies: packageJson.peerDependencies || {},
+    } : {},
+    claudeMd: env.claudeMd, rules: env.rules, agents: env.agents,
+    hooksJson: JSON.stringify(settings?.hooks || {}, null, 2),
   }
-})
+}
 
 app.put('/api/roomenv/:mediaId', async (req, res) => {
   const media = await findRoomEnvMedia(req.params.mediaId)
-  if (!media) return res.status(404).json({ error: 'Agent Setups tile\'ı bulunamadı' })
+  if (!media) return res.status(404).json({ error: "Agent Setups tile'ı bulunamadı" })
   const dir = roomProjectDir(media.roomId)
-  const skillCatalog = roomSkillCatalog()
-  const v = RoomEnv.validatePayload(req.body || {}, { skillCatalog, mcpCatalog: roomMcpCatalog() })
-  if (!v.ok) return res.status(400).json({ error: v.errors.join(' · '), errors: v.errors })
+  const { section, value } = req.body || {}
+  const groups = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']
+  const write = (filepath, content) => {
+    fs.mkdirSync(path.dirname(filepath), { recursive: true })
+    const temporary = `${filepath}.tmp-${process.pid}`
+    fs.writeFileSync(temporary, content)
+    fs.renameSync(temporary, filepath)
+  }
+  const syncMarkdown = (subdir, items, nameRe) => {
+    if (!Array.isArray(items) || items.length > 40) throw new Error('Dosya listesi geçersiz')
+    const names = new Set()
+    for (const item of items) {
+      if (!item || typeof item.name !== 'string' || !nameRe.test(item.name) || names.has(item.name)) throw new Error(`Geçersiz ya da yinelenen dosya adı: ${item?.name || ''}`)
+      if (typeof item.content !== 'string' || Buffer.byteLength(item.content) > 200_000) throw new Error(`Dosya içeriği geçersiz: ${item.name}`)
+      names.add(item.name)
+    }
+    const target = path.join(dir, '.claude', subdir)
+    fs.mkdirSync(target, { recursive: true })
+    for (const item of items) write(path.join(target, `${item.name}.md`), item.content.endsWith('\n') ? item.content : `${item.content}\n`)
+    for (const entry of fs.readdirSync(target, { withFileTypes: true })) {
+      if (entry.isFile() && entry.name.endsWith('.md') && !names.has(entry.name.slice(0, -3))) fs.rmSync(path.join(target, entry.name), { force: true })
+    }
+  }
   try {
-    // Oda klasörü kendi git deposu olmalı: aksi halde Claude Code proje skill/agent'larını
-    // depo köküne (uygulamanın kendi .claude/'ına) kadar arar ve onları da yükler.
-    const git = maGit.ensureRepo(dir)
-    const { changed } = RoomEnv.writeEnv(dir, v, { skillCatalog, containerDir: ROOM_PROJECTS_ROOT })
-    if (git.managed) maGit.snapshot(dir, 'focus-room: proje ortamı güncellendi')
-    const sessions = changed ? evictRoomSessions(media.roomId) : { evicted: 0, busy: 0 }
-    console.error(`[roomenv] oda=${media.roomId} kaydedildi changed=${changed} mcp=[${v.mcp}] skills=${v.skills.length} evicted=${sessions.evicted} busy=${sessions.busy}`)
-    res.json({ env: RoomEnv.readEnv(dir), changed, sessions, managedRepo: !!git.managed })
+    fs.mkdirSync(dir, { recursive: true })
+    if (section === 'dependencies') {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Bağımlılıklar geçersiz')
+      for (const group of groups) {
+        const items = value[group] ?? {}
+        if (!items || typeof items !== 'object' || Array.isArray(items)) throw new Error(`${group} geçersiz`)
+        for (const [name, version] of Object.entries(items)) {
+          if (!/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/i.test(name) || typeof version !== 'string' || !version.trim() || version.length > 200 || /[\r\n\0]/.test(version)) throw new Error(`Geçersiz paket veya sürüm: ${name}`)
+        }
+      }
+      const packagePath = path.join(dir, 'package.json')
+      let packageJson = {}
+      try {
+        packageJson = JSON.parse(fs.readFileSync(packagePath, 'utf8'))
+        if (!packageJson || typeof packageJson !== 'object' || Array.isArray(packageJson)) throw new Error('package.json bir nesne olmalı')
+      } catch (err) {
+        if (fs.existsSync(packagePath)) throw new Error(`package.json okunamadı: ${err.message}`)
+      }
+      for (const group of groups) {
+        if (Object.keys(value[group] || {}).length) packageJson[group] = value[group]
+        else delete packageJson[group]
+      }
+      write(packagePath, `${JSON.stringify(packageJson, null, 2)}\n`)
+    } else if (section === 'claudeMd') {
+      if (typeof value !== 'string' || Buffer.byteLength(value) > 200_000) throw new Error('CLAUDE.md içeriği geçersiz')
+      write(path.join(dir, 'CLAUDE.md'), value.endsWith('\n') ? value : `${value}\n`)
+    } else if (section === 'rules') syncMarkdown('rules', value, /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
+    else if (section === 'agents') syncMarkdown('agents', value, /^[a-z0-9][a-z0-9_-]{0,47}$/)
+    else if (section === 'hooks') {
+      let hooks
+      try { hooks = JSON.parse(value) } catch (err) { throw new Error(`Hooks JSON geçersiz: ${err.message}`) }
+      if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) throw new Error('Hooks bir JSON nesnesi olmalı')
+      const settingsPath = path.join(dir, '.claude', 'settings.json')
+      let settings = {}
+      try {
+        settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
+        if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('settings.json bir nesne olmalı')
+      } catch (err) {
+        if (fs.existsSync(settingsPath)) throw new Error(`settings.json okunamadı: ${err.message}`)
+      }
+      if (Object.keys(hooks).length) settings.hooks = hooks
+      else delete settings.hooks
+      write(settingsPath, `${JSON.stringify(settings, null, 2)}\n`)
+    } else return res.status(400).json({ error: 'Bilinmeyen proje alanı' })
+
+    const savedFile = section === 'dependencies' ? 'package.json' : section === 'claudeMd' ? 'CLAUDE.md' : section === 'rules' ? '.claude/rules/' : section === 'agents' ? '.claude/agents/' : '.claude/settings.json'
+    res.json({ ...roomEnvProjectPayload(media.roomId), savedFile })
   } catch (err) {
-    console.error('[roomenv] yazma hatası:', err)
-    res.status(500).json({ error: err.message })
+    const badRequest = /geçersiz|yinelenen|okunamadı|nesne olmalı|dosya listesi/i.test(err.message)
+    res.status(badRequest ? 400 : 500).json({ error: err.message })
   }
 })
 

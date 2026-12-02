@@ -6,7 +6,6 @@ import { useSpeechToText } from '../hooks/useSpeechToText'
 import { loadRoom } from '../utils/loadRoom'
 import { pasteRichTextAsMarkdown } from '../utils/richTextToMarkdown'
 import { mdTileWidth, MD_PX_PER_UNIT, MD_COL_PX_W } from '../utils/markdownRender'
-import { ROOMENV_COLS } from '../utils/roomEnv'
 import { NotebookShelfMenu } from './canvas/NotebookShelf'
 import { parseDefterTile } from './notebook/defterTile'
 import { dropReleasedBooks, ensureLibrary, inLibrary, useLibrary } from './notebook/libraryShelf'
@@ -115,27 +114,14 @@ export function EditModal() {
       .catch(() => {})
   }, [activeTab])
 
-  // Proje ortamı durumu (R modalı): Oda Projesi ortam onaylanmadan oluşturulamaz
-  // (sunucu 409 ENV_REQUIRED) — burada önceden gösterilir. MultiAgent artık Proje
-  // Ortamı tile'ının sütunu; kapısı orada.
-  const [roomEnvStatus, setRoomEnvStatus] = useState(null)
-  useEffect(() => {
-    if (!activeModal || modalKind !== 'agents') return
-    fetch('/api/roomenv-status')
-      .then(r => r.json())
-      .then(setRoomEnvStatus)
-      .catch(() => setRoomEnvStatus(null))
-  }, [activeModal, modalKind])
-  const envBlocked = activeTab === 'roomsession' && !loopEditMode && roomEnvStatus && !roomEnvStatus.ready
-
   // Markdown: h=5 sabit, içerik tile ile aynı düzende ölçülüp kaç sütun gerektiği hesaplanır → w=nCols*4 (4 geniş × 5 yüksek sütun)
   const MD_H = 5                                  // sabit 3D yükseklik
   const MD_COL_W = MD_COL_PX_W / MD_PX_PER_UNIT   // = 640/160 = 4 birim/sütun
   // Defter tile: metin tile'ının bir sütunu kadar (4 geniş × 5 yüksek)
   const DEFTER_W = MD_COL_W
   const DEFTER_H = MD_H
-  // Agent Setups tile: metin tile sütunlarıyla aynı ölçü, ROOMENV_COLS sütun yan yana
-  const ROOMENV_W = MD_COL_W * ROOMENV_COLS
+  // Agent Setups: oda projesinin bağımlılıkları ve Claude Code dosyaları için kolonlar.
+  const ROOMENV_W = 20
   const ROOMENV_H = MD_H
 
   // Sekmeler iki modala ayrılır: E → medya, R → ajanlar (kodlama / proje tile'ları).
@@ -150,8 +136,7 @@ export function EditModal() {
     { id: 'header',      kind: 'media',  label: '🔤 Başlık',      size: [4, 1] },
     { id: 'sticky',      kind: 'media',  label: '🗒 Sticky Not',  size: [4, 4] },
     { id: 'defter',      kind: 'media',  label: '📒 Defter',      size: [DEFTER_W, DEFTER_H] },
-    // Agent Setups: metin tile'ı gibi 4 birimlik sütunlar (fikir · talimat · kural · ajan · MCP ·
-    // skill · hook · MultiAgent). MultiAgent ayrı tile olarak eklenmez (eskiler çalışır).
+    // Agent Setups oda projesinin package.json ve .claude dosyalarını ayrı kolonlarda düzenler.
     { id: 'roomenv',     kind: 'agents', label: '🧰 Agent Setups', size: [ROOMENV_W, ROOMENV_H] },
     { id: 'editor',      kind: 'agents', label: '📝 Editör',       size: [8, 5] },
     { id: 'session',     kind: 'agents', label: '🤖 Session',     size: [6, 4] },
@@ -1609,26 +1594,9 @@ export function EditModal() {
           {/* Agent Setups */}
           {activeTab === 'roomenv' && (
             <div style={s.inputGroup}>
-              <p style={{ color: '#5eead4', fontSize: '13px', margin: '0 0 6px', fontWeight: 600 }}>🧰 Agent Setups (odaya özel Claude ayarları)</p>
+              <p style={{ color: '#5eead4', fontSize: '13px', margin: '0 0 6px', fontWeight: 600 }}>🧰 Agent Setups (proje ayarları)</p>
               <p style={{ color: '#777', fontSize: '11px', margin: 0, lineHeight: 1.5 }}>
-                Bu odanın ajanlarının (RoomProject, MultiAgent) kullanacağı <b>CLAUDE.md</b>, <b>kurallar</b>, <b>rol profilleri</b>,
-                <b> MCP sunucuları</b>, <b>skill'ler</b> ve <b>hook'lar</b>; en sağda <b>MultiAgent</b> sütunu. Fikir sütununa projeni
-                yazarsın; önerici ajan(lar)ı ve görev planını belirler, onaylayınca <b>Başla</b> ekibi doğrudan çalıştırır. Ayarlar metin tile'ı gibi yan yana sütunlar halinde duvara eklenir ve
-                odanın proje klasörüne (room-projects/&lt;oda&gt;/) Claude Code'un kendi düzeninde yazılır — klasörü
-                terminalde açtığında da aynısı yüklenir. Oda ajanları global ayarlarını değil <b>yalnız bunları</b> görür.
-                Ortam onaylanmadan bu odada RoomProject ve MultiAgent başlatılamaz. Oda başına bir tane.
-              </p>
-              {roomEnvStatus?.hasTile && (
-                <p style={{ color: '#f59e0b', fontSize: '11px', margin: '8px 0 0' }}>⚠ Bu odada zaten bir Agent Setups tile'ı var.</p>
-              )}
-            </div>
-          )}
-
-          {envBlocked && (
-            <div style={{ ...s.inputGroup, border: '1px solid #7f1d1d', background: 'rgba(248,113,113,0.08)', borderRadius: '8px', padding: '10px 12px' }}>
-              <p style={{ color: '#f87171', fontSize: '12px', margin: 0, lineHeight: 1.5 }}>
-                ⛔ Bu odanın proje ortamı hazır değil: {roomEnvStatus.missing.join('; ')}.
-                Önce <b>🧰 Agent Setups</b> tile'ını {roomEnvStatus.hasTile ? '' : 'ekleyip '}ayarları <b>Kaydet ve onayla</b>.
+                Oda projesinin bağımlılıklarını, <code>CLAUDE.md</code> talimatlarını, rules dosyalarını, hooks ayarlarını ve ajan profillerini ayrı kolonlarda düzenler. Her kolon yalnız kendi dosyalarını <b>Kaydet</b> ile günceller.
               </p>
             </div>
           )}
@@ -1895,7 +1863,7 @@ export function EditModal() {
           <button style={s.cancelBtn} onClick={closeModal}>İptal</button>
           {/* Defter listeden seçilince eklenir; Uygula yalnızca eklenirken durumu gösterir */}
           {(activeTab !== 'defter' || loading) && (
-            <button style={{ ...s.applyBtn, opacity: envBlocked ? 0.45 : 1 }} onClick={handleApply} disabled={loading || envBlocked}>
+            <button style={s.applyBtn} onClick={handleApply} disabled={loading}>
               {loading ? loadingLabel : loopEditMode ? 'Kaydet' : 'Uygula'}
             </button>
           )}
