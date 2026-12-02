@@ -45,11 +45,13 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
   const close = useStore(s => s.closeAgentChat)
   const minimize = useStore(s => s.minimizeAgentChat)
   const restore = useStore(s => s.restoreAgentChat)
+  const summonAgent = useStore(s => s.summonAgent)
   const [busy, setBusy] = useState(false)
   const [draft, setDraft] = useState('')
   const [messages, setMessages] = useState([])
   const [dockPosition, setDockPosition] = useState(null)
   const [dragging, setDragging] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const scrollRef = useRef(null)
   const dragRef = useRef(null)
 
@@ -124,7 +126,15 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
           : { left: `calc(50% + ${slotOffset}px)`, top: 'auto', bottom: 14, transform: 'translateX(-50%)' }), borderRadius: 7 }}>
           <div onPointerDown={startDragging} onDoubleClick={() => restore(key)} style={{ height: 36, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6, padding: '0 6px 0 10px', background: '#111827', cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none' }}>
             <span style={{ width: 7, height: 7, borderRadius: 99, flexShrink: 0, background: busy ? '#fbbf24' : '#5eead4' }} />
+            {kind === 'kodcu' && <span aria-hidden="true" style={{ fontSize: 14 }}>👤</span>}
             <strong style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#f1f5f9', font: '700 12px system-ui, sans-serif' }}>{label}{busyTag}</strong>
+            {kind === 'kodcu' && (
+              <button
+                type="button" title="Kodcu'yu yanıma çağır" aria-label="Kodcu'yu yanıma çağır"
+                onClick={() => summonAgent(key)}
+                style={{ height: 24, padding: '0 8px', border: '1px solid #2dd4bf66', borderRadius: 5, color: '#99f6e4', background: '#0f766e33', font: '700 11px system-ui, sans-serif', cursor: 'pointer', whiteSpace: 'nowrap' }}
+              >Çağır</button>
+            )}
             <button type="button" title="Sohbeti aç" aria-label={`${label} sohbetini aç`} style={{ ...buttonStyle, width: 25, height: 24 }} onClick={() => restore(key)}><WindowIcon expanded={false} /></button>
             <button type="button" title="Sohbeti kapat" aria-label={`${label} sohbetini kapat`} style={{ ...buttonStyle, width: 25, height: 24, fontSize: 16 }} onClick={closeChat}>×</button>
           </div>
@@ -133,14 +143,23 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
       <section data-agent-chat-ui role="dialog" aria-modal={!minimized} aria-hidden={minimized} aria-label={`${label} ile sohbet`} style={{ ...shell, display: minimized ? 'none' : 'flex' }} onMouseDown={event => event.stopPropagation()}>
         <div style={{ height: 48, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '0 12px 0 16px', background: '#111827', borderBottom: '1px solid #283244' }}>
           <span style={{ width: 8, height: 8, borderRadius: 99, background: busy ? '#fbbf24' : '#5eead4', boxShadow: `0 0 10px ${busy ? '#fbbf2488' : '#5eead488'}` }} />
+          {kind === 'kodcu' && <span aria-hidden="true" style={{ fontSize: 17 }}>👤</span>}
           <strong style={{ flex: 1, color: '#f1f5f9', font: '700 14px system-ui, sans-serif' }}>{label}</strong>
+          {kind === 'kodcu' && (
+            <button
+              type="button" title="Kodcu ayarları" aria-label="Kodcu ayarları"
+              aria-expanded={settingsOpen} aria-controls={`kodcu-settings-${key}`}
+              style={{ ...buttonStyle, color: settingsOpen ? '#5eead4' : '#cbd5e1', fontSize: 18 }}
+              onClick={() => setSettingsOpen(open => !open)}
+            >⚙</button>
+          )}
           <button type="button" title="Küçült" aria-label="Küçült" style={buttonStyle} onClick={() => minimize(key)} onMouseEnter={e => { e.currentTarget.style.background = '#273244' }} onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}>
             <span style={{ fontSize: 23, lineHeight: '15px', transform: 'translateY(-4px)' }}>−</span>
           </button>
           <button type="button" title="Sohbeti kapat" aria-label="Sohbeti kapat" style={{ ...buttonStyle, fontSize: 19 }} onClick={closeChat} onMouseEnter={e => { e.currentTarget.style.background = '#7f1d1d'; e.currentTarget.style.color = '#fff' }} onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = '#cbd5e1' }}>×</button>
         </div>
         {kind === 'kodcu' ? (
-          <KodcuChat mediaId={targetId} active={!minimized} onBusyChange={setBusy} />
+          <KodcuChat mediaId={targetId} active={!minimized} onBusyChange={setBusy} settingsOpen={settingsOpen} settingsId={`kodcu-settings-${key}`} />
         ) : (
           <>
             <div ref={scrollRef} style={{ flex: 1, overflowY: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>

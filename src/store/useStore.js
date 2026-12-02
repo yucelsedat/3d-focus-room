@@ -32,6 +32,7 @@ export const useStore = create((set) => ({
   // Türetilmiş (eski tüketiciler için): open = en az bir sohbet var, minimized = açık pencere yok.
   agentChatOpen: false,
   agentChatMinimized: false,
+  agentSummonRequest: null, // { key, token } — küçültülmüş Kodcu penceresinden agent çağırma
   aimedAgent: null, // fare kilitliyken nişangâhın üstünde olduğu ajan ('tür:tile') → Crosshair el simgesi
   roomSessionSync: null,      // { id, source: 'tile'|'modal', token } — modal/tile aynı oturumun geçmişini tazelesin
   agentIdeaSubmission: null,
@@ -84,6 +85,12 @@ export const useStore = create((set) => ({
     const chats = state.agentChats.map(c => ({ ...c, minimized: c.key !== key }))
     return chatState(exists ? chats : [...chats, { key, name, kind, targetId, minimized: false }])
   }),
+  summonAgent: (key) => set({ agentSummonRequest: { key, token: Date.now() + Math.random() } }),
+  consumeAgentSummon: (key, token) => set((state) => (
+    state.agentSummonRequest?.key === key && state.agentSummonRequest?.token === token
+      ? { agentSummonRequest: null }
+      : {}
+  )),
   setAimedAgent: (key) => set((state) => state.aimedAgent === key ? {} : { aimedAgent: key }),
   // Yalnız hâlâ bu ajana nişan alınıyorsa temizle (başka ajanın işaretini silme).
   clearAimedAgent: (key) => set((state) => state.aimedAgent === key ? { aimedAgent: null } : {}),

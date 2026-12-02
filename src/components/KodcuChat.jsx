@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { marked } from 'marked'
 import { useStore } from '../store/useStore'
+import EffortPicker from './EffortPicker'
+import SkillsToggle from './SkillsToggle'
+import ModelOptions from './ModelOptions'
+import { DEFAULT_MODEL, normalizeModel } from '../utils/models'
+import { pasteRichTextAsMarkdown } from '../utils/richTextToMarkdown'
 
 // Kodcu — RoomProject tile'ının önündeki ajanın sohbet gövdesi (AgentChatModal içinde).
 // Ayrı bir ajan DEĞİL: tile'ın kendi /api/roomsession oturumuna yazar, aynı geçmişi okur.
@@ -17,18 +22,29 @@ const postDecision = (body) => fetch('/api/permission/decision', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 }).catch(() => {})
 
-export function KodcuChat({ mediaId, active, onBusyChange }) {
+export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false, settingsId }) {
   const roomSessionSync = useStore(s => s.roomSessionSync)
   const [messages, setMessages] = useState([])
   const [loaded, setLoaded] = useState(false)
   const [draft, setDraft] = useState('')
   const [streaming, setStreaming] = useState(false)
   const [thinking, setThinking] = useState(false)
+  const [model, setModel] = useState(DEFAULT_MODEL)
+  const [effort, setEffort] = useState('normal')
+  const [permissionMode, setPermissionMode] = useState('bypassPermissions')
+  const [skills, setSkills] = useState(true)
+  const [pendingFiles, setPendingFiles] = useState([])
+  const [folders, setFolders] = useState([])
+  const [mention, setMention] = useState(null)
+  const [uploadError, setUploadError] = useState('')
+  const [confirmClear, setConfirmClear] = useState(false)
   const [perms, setPerms] = useState([])
   const [questions, setQuestions] = useState([])
   const [plans, setPlans] = useState([])
   const scrollRef = useRef(null)
   const inputRef = useRef(null)
+  const fileInputRef = useRef(null)
+  const directoryInputRef = useRef(null)
   const activeAiRef = useRef(null)
   const streamingRef = useRef(false)
 
@@ -36,12 +52,26 @@ export function KodcuChat({ mediaId, active, onBusyChange }) {
     .then(r => r.json())
     .then(data => {
       if (data.error) setMessages([{ id: 'load-err', role: 'error', content: data.error }])
-      else setMessages((data.messages || []).map(toView))
+      else {
+        setMessages((data.messages || []).map(toView))
+        setModel(normalizeModel(data.model))
+        setEffort(data.effort || 'normal')
+        setPermissionMode(data.permissionMode || 'bypassPermissions')
+        if (typeof data.skills === 'boolean') setSkills(data.skills)
+      }
     })
     .catch(() => setMessages([{ id: 'load-err', role: 'error', content: 'Geçmiş yüklenemedi' }]))
     .finally(() => setLoaded(true))
 
   useEffect(() => { loadHistory() }, [mediaId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    let cancelled = false
+    fetch(`${API}/${mediaId}/folders`).then(r => r.json()).then(data => {
+      if (!cancelled) setFolders(Array.isArray(data.folders) ? data.folders : [])
+    }).catch(() => {})
+    return () => { cancelled = true }
+  }, [mediaId])
 
   // Tile aynı oturumda bir tur bitirdi → geçmişi tazele (kendi turumuz sürerken değil).
   useEffect(() => {
@@ -111,21 +141,109 @@ export function KodcuChat({ mediaId, active, onBusyChange }) {
     }
   }
 
+  const saveSetting = (key, value) => fetch(`${API}/${mediaId}/settings`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [key]: value }),
+  }).catch(() => {})
+
+  const clearChat = async () => {
+    if (!confirmClear) {
+      setConfirmClear(true)
+      setTimeout(() => setConfirmClear(false), 3000)
+      return
+    }
+    setConfirmClear(false)
+    try {
+      const response = await fetch(`${API}/${mediaId}/clear`, { method: 'POST' })
+      if (!response.ok) throw new Error('Sohbet temizlenemedi')
+      setMessages([])
+      setPerms([]); setQuestions([]); setPlans([])
+    } catch (error) {
+      setMessages(messages => [...messages, { id: `clear-${Date.now()}`, role: 'error', content: error.message }])
+    }
+  }
+
+  const addFiles = (list, directory = false) => {
+    const incoming = Array.from(list || []).map((file, index) => ({
+      file,
+      path: directory ? (file.webkitRelativePath || file.name) : (file.name || `image-${Date.now()}-${index + 1}.png`),
+    }))
+    if (incoming.length) {
+      setPendingFiles(current => [...current, ...incoming])
+      setUploadError('')
+    }
+  }
+
+  const onPaste = (event) => {
+    const images = Array.from(event.clipboardData?.items || [])
+      .filter(item => item.kind === 'file' && item.type.startsWith('image/'))
+      .map(item => item.getAsFile()).filter(Boolean)
+    if (images.length) {
+      event.preventDefault()
+      addFiles(images)
+      return
+    }
+    pasteRichTextAsMarkdown(event)
+  }
+
+  const chooseFolder = (folder) => {
+    if (!mention) return
+    const next = `${draft.slice(0, mention.start)}@${folder} ${draft.slice(mention.end)}`
+    setDraft(next)
+    setMention(null)
+    requestAnimationFrame(() => {
+      const el = inputRef.current
+      if (!el) return
+      const caret = mention.start + folder.length + 2
+      el.focus()
+      el.setSelectionRange(caret, caret)
+    })
+  }
+
+  const onDraftChange = (event) => {
+    const value = event.target.value
+    const caret = event.target.selectionStart
+    setDraft(value)
+    const at = value.lastIndexOf('@', caret - 1)
+    const query = at >= 0 ? value.slice(at + 1, caret) : ''
+    const startsToken = at === 0 || (at > 0 && /\s/.test(value[at - 1]))
+    if (startsToken && !/[\s@]/.test(query)) setMention({ start: at, end: caret, query })
+    else setMention(null)
+  }
+
+  const matchingFolders = mention
+    ? folders.filter(folder => folder.toLowerCase().includes(mention.query.toLowerCase())).slice(0, 8)
+    : []
+
   const send = async (event) => {
     event?.preventDefault()
     const text = draft.trim()
-    if (!text || streaming) return
-    setDraft('')
-    setMessages(m => [...m, { id: `u-${Date.now()}`, role: 'user', content: text }])
+    if ((!text && !pendingFiles.length) || streaming) return
     setStreaming(true)
     streamingRef.current = true
-    setThinking(true)
+    setThinking(false)
     activeAiRef.current = null
-    const seen = new Set()
     try {
+      let message = text
+      if (pendingFiles.length) {
+        const form = new FormData()
+        const paths = pendingFiles.map(item => item.path)
+        pendingFiles.forEach(item => form.append('files', item.file))
+        form.append('paths', JSON.stringify(paths))
+        const upload = await fetch(`${API}/${mediaId}/upload`, { method: 'POST', body: form })
+        const uploaded = await upload.json().catch(() => ({}))
+        if (!upload.ok) throw new Error(uploaded.error || 'Dosyalar proje klasörüne eklenemedi')
+        const pathsText = (uploaded.files || paths).map(path => `- ${path}`).join('\n')
+        message = `${message}${message ? '\n\n' : ''}Proje klasörüne eklediğim dosyalar:\n${pathsText}`
+        setPendingFiles([])
+        setUploadError('')
+      }
+      setDraft('')
+      setMessages(m => [...m, { id: `u-${Date.now()}`, role: 'user', content: message }])
+      setThinking(true)
+      const seen = new Set()
       const resp = await fetch(`${API}/message`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mediaId, message: text }),
+        body: JSON.stringify({ mediaId, message }),
       })
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({}))
@@ -155,6 +273,7 @@ export function KodcuChat({ mediaId, active, onBusyChange }) {
       }
     } catch (err) {
       setMessages(m => [...m, { id: `e-${Date.now()}`, role: 'error', content: err.message }])
+      setUploadError(err.message)
     } finally {
       setStreaming(false)
       streamingRef.current = false
@@ -169,19 +288,62 @@ export function KodcuChat({ mediaId, active, onBusyChange }) {
 
   const onKeyDown = (event) => {
     event.stopPropagation()
+    if (event.key === 'Escape' && mention) { setMention(null); return }
+    if (event.key === 'Enter' && !event.shiftKey && mention && matchingFolders.length) {
+      event.preventDefault()
+      chooseFolder(matchingFolders[0])
+      return
+    }
     if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send() }
   }
 
   const visible = messages.filter(m => m.role !== 'tool_result')
   const lastIsAi = visible[visible.length - 1]?.role === 'ai'
+  const canSend = !!draft.trim() || pendingFiles.length > 0
 
   return (
-    <>
+    <div style={{ position: 'relative', display: 'flex', flex: 1, minHeight: 0, flexDirection: 'column' }}>
+      {settingsOpen && (
+        <div
+          id={settingsId}
+          role="region"
+          aria-label="Kodcu ayarları"
+          data-agent-chat-ui
+          onMouseDown={event => event.stopPropagation()}
+          style={{ position: 'absolute', top: 8, right: 10, zIndex: 5, width: 'min(320px, calc(100% - 20px))', maxHeight: 'calc(100% - 16px)', overflowY: 'auto', boxSizing: 'border-box', padding: 13, border: '1px solid #334155', borderRadius: 10, background: '#0b1220', boxShadow: '0 14px 34px #000b', display: 'flex', flexDirection: 'column', gap: 11 }}
+        >
+          <label style={settingLabelStyle}>Model
+            <select value={model} onChange={event => { setModel(event.target.value); saveSetting('model', event.target.value) }} aria-label="Kodcu modeli" style={settingSelectStyle}>
+              <ModelOptions />
+            </select>
+          </label>
+          <div>
+            <label style={settingLabelStyle}>Efor</label>
+            <EffortPicker
+              variant="form" value={effort} model={model} tileType="roomsession" accent="#5eead4"
+              onChange={value => { setEffort(value); saveSetting('effort', value) }}
+              style={{ padding: '4px 7px', gap: 6, width: '100%', boxSizing: 'border-box' }}
+            />
+          </div>
+          <label style={settingLabelStyle}>İzin modu
+            <select value={permissionMode} onChange={event => { setPermissionMode(event.target.value); saveSetting('permissionMode', event.target.value) }} aria-label="Kodcu izin modu" style={settingSelectStyle}>
+              <option value="bypassPermissions">Bypass</option>
+              <option value="acceptEdits">Accept edits</option>
+              <option value="ask">Ask</option>
+              <option value="plan">Plan</option>
+            </select>
+          </label>
+          <SkillsToggle value={skills} onChange={value => { setSkills(value); saveSetting('skills', value) }} accent="#5eead4" style={{ alignSelf: 'flex-start', padding: '4px 9px', fontSize: 12 }} />
+          <button type="button" onClick={clearChat} disabled={streaming} title="Sohbeti temizle" style={{ border: '1px solid #334155', borderRadius: 6, padding: '7px 9px', color: confirmClear ? '#fecaca' : '#94a3b8', background: confirmClear ? '#7f1d1d' : '#111827', font: `12px ${FONT}`, cursor: streaming ? 'not-allowed' : 'pointer', textAlign: 'left' }}>
+            {confirmClear ? 'Sohbeti temizlemeyi onayla' : 'Sohbeti temizle'}
+          </button>
+        </div>
+      )}
       <div ref={scrollRef} style={{ flex: 1, overflowY: 'auto', padding: '18px 18px 10px', display: 'flex', flexDirection: 'column', gap: 10 }}>
         {loaded && !visible.length && (
           <Bubble side="left">
             Merhaba, ben <b style={{ fontWeight: 800, color: '#a7f3d0' }}>Kodcu</b>. Bu odanın proje klasöründe kod yazarım —
-            ne geliştirelim? Yazdıkların duvardaki proje tile'ıyla aynı konuşmaya gider.
+            ne geliştirelim? Bu odanın proje klasöründe çalışırım.
           </Bubble>
         )}
         {!loaded && <span style={{ color: '#64748b', font: `200 13px ${FONT}` }}>Geçmiş yükleniyor…</span>}
@@ -213,21 +375,57 @@ export function KodcuChat({ mediaId, active, onBusyChange }) {
           }} />
         ))}
       </div>
-      <form onSubmit={send} style={{ display: 'flex', gap: 10, padding: 12, borderTop: '1px solid #283244', background: '#0f172a' }}>
+      {pendingFiles.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, padding: '6px 10px 0', background: '#0f172a' }}>
+          {pendingFiles.map((item, index) => (
+            <span key={`${item.path}-${index}`} title={item.path} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: '100%', padding: '3px 7px', borderRadius: 6, background: '#172235', color: '#cbd5e1', font: `11px ${FONT}` }}>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.path}</span>
+              <button type="button" onClick={() => setPendingFiles(files => files.filter((_, i) => i !== index))} aria-label={`${item.path} ekini kaldır`} style={{ border: 0, padding: 0, background: 'none', color: '#94a3b8', cursor: 'pointer' }}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
+      {uploadError && <div role="alert" style={{ padding: '5px 12px', color: '#fca5a5', background: '#0f172a', font: `12px ${FONT}` }}>{uploadError}</div>}
+      <input ref={fileInputRef} type="file" multiple onChange={event => { addFiles(event.target.files); event.target.value = '' }} style={{ display: 'none' }} />
+      <input ref={directoryInputRef} type="file" webkitdirectory="" directory="" multiple onChange={event => { addFiles(event.target.files, true); event.target.value = '' }} style={{ display: 'none' }} />
+      <form onSubmit={send} style={{ position: 'relative', display: 'flex', alignItems: 'flex-end', gap: 7, padding: 10, borderTop: '1px solid #283244', background: '#0f172a' }}>
+        {mention && matchingFolders.length > 0 && (
+          <div role="listbox" aria-label="Proje klasörleri" style={{ position: 'absolute', left: 10, bottom: '100%', zIndex: 2, width: 'min(330px, calc(100% - 20px))', maxHeight: 180, overflowY: 'auto', padding: 5, border: '1px solid #334155', borderRadius: 8, background: '#0b1220', boxShadow: '0 12px 30px #0009' }}>
+            {matchingFolders.map(folder => (
+              <button key={folder} type="button" role="option" onMouseDown={event => event.preventDefault()} onClick={() => chooseFolder(folder)} style={{ display: 'block', width: '100%', padding: '7px 9px', border: 0, borderRadius: 5, color: '#cbd5e1', background: 'transparent', textAlign: 'left', font: `12px ${MONO}`, cursor: 'pointer' }}>📁 {folder}</button>
+            ))}
+          </div>
+        )}
+        <button type="button" onClick={() => fileInputRef.current?.click()} title="Dosya ekle" aria-label="Dosya ekle" disabled={streaming} style={attachButtonStyle}>📎</button>
+        <button type="button" onClick={() => directoryInputRef.current?.click()} title="Klasör ekle" aria-label="Klasör ekle" disabled={streaming} style={attachButtonStyle}>📁</button>
         <textarea
           ref={inputRef} rows={1} value={draft} disabled={streaming}
-          onChange={event => setDraft(event.target.value)} onKeyDown={onKeyDown}
-          placeholder={streaming ? 'Kodcu çalışıyor…' : 'Kodcu\'ya yaz… (Shift+Enter yeni satır)'} aria-label="Kodcu'ya mesaj yaz"
-          style={{ flex: 1, minWidth: 0, height: 42, padding: '11px 13px', resize: 'none', overflow: 'hidden', color: '#f1f5f9', background: '#111827', border: '1px solid #334155', borderRadius: 8, outline: 'none', font: `200 14px ${FONT}`, lineHeight: 1.4 }}
+          onChange={onDraftChange} onKeyDown={onKeyDown} onPaste={onPaste}
+          placeholder={streaming ? 'Kodcu çalışıyor…' : 'Mesaj yaz…  @ klasör seç'} aria-label="Kodcu'ya mesaj yaz"
+          style={{ flex: 1, minWidth: 0, minHeight: 42, maxHeight: 110, padding: '11px 13px', resize: 'vertical', color: '#f1f5f9', background: '#111827', border: '1px solid #334155', borderRadius: 8, outline: 'none', font: `200 14px ${FONT}`, lineHeight: 1.4 }}
         />
         {streaming ? (
-          <button type="button" onClick={interrupt} style={{ padding: '0 16px', color: '#fecaca', background: '#7f1d1d', border: 0, borderRadius: 8, font: `800 13px ${FONT}`, cursor: 'pointer' }}>Durdur</button>
+          <button type="button" onClick={interrupt} style={{ padding: '0 13px', height: 42, color: '#fecaca', background: '#7f1d1d', border: 0, borderRadius: 8, font: `800 13px ${FONT}`, cursor: 'pointer' }}>Durdur</button>
         ) : (
-          <button type="submit" disabled={!draft.trim()} style={{ padding: '0 16px', color: '#052e2b', background: draft.trim() ? '#5eead4' : '#475569', border: 0, borderRadius: 8, font: `800 13px ${FONT}`, cursor: draft.trim() ? 'pointer' : 'default' }}>Gönder</button>
+          <button type="submit" disabled={!canSend} style={{ padding: '0 14px', height: 42, color: '#052e2b', background: canSend ? '#5eead4' : '#475569', border: 0, borderRadius: 8, font: `800 13px ${FONT}`, cursor: canSend ? 'pointer' : 'default' }}>Gönder</button>
         )}
       </form>
-    </>
+    </div>
   )
+}
+
+const attachButtonStyle = {
+  width: 36, height: 42, flexShrink: 0, border: '1px solid #334155', borderRadius: 8,
+  color: '#cbd5e1', background: '#111827', cursor: 'pointer', fontSize: 16,
+}
+
+const settingLabelStyle = {
+  display: 'flex', flexDirection: 'column', gap: 5, color: '#94a3b8', font: `12px ${FONT}`,
+}
+
+const settingSelectStyle = {
+  width: '100%', boxSizing: 'border-box', background: '#111827', color: '#dbeafe',
+  border: '1px solid #334155', borderRadius: 6, padding: '7px 8px', font: `12px ${FONT}`,
 }
 
 const preStyle = { margin: '0 0 10px', maxHeight: 140, overflow: 'auto', whiteSpace: 'pre-wrap', color: '#cbd5e1', font: `200 12px ${MONO}` }

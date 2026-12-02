@@ -141,7 +141,7 @@ export function EditModal() {
     { id: 'editor',      kind: 'agents', label: '📝 Editör',       size: [8, 5] },
     { id: 'session',     kind: 'agents', label: '🤖 Session',     size: [6, 4] },
     { id: 'roomchat',    kind: 'agents', label: '🧠 RoomChat',    size: [6, 4] },
-    { id: 'roomsession', kind: 'agents', label: '💬 RoomProject', size: [6, 4] },
+    { id: 'roomsession', kind: 'agents', label: '👤 Kodcu', size: [1, 1] },
     { id: 'projectview', kind: 'agents', label: '🖥 ProjectView', size: [3, 1] },
     { id: 'bluprint',    kind: 'agents', label: '📐 Blueprint',   size: [6, 4] },
     { id: 'slide',       kind: 'agents', label: '🎯 Slayt',       size: [8.89, 5] },
@@ -149,7 +149,8 @@ export function EditModal() {
   // 'multiagent': sekmesi kalktı ama odalardaki eski tile'lar R listesinde görünmeye devam etsin.
   const AGENT_TYPES = new Set([...TABS.filter(t => t.kind === 'agents').map(t => t.id), 'multiagent'])
   const kind = loopEditMode ? 'agents' : modalKind
-  const visibleTabs = TABS.filter(t => t.kind === kind)
+  const isGroundTile = typeof selectedTile?.id === 'number'
+  const visibleTabs = TABS.filter(t => t.kind === kind && (kind !== 'agents' || (isGroundTile ? t.id === 'roomsession' : t.id !== 'roomsession')))
   const selectTab = (t) => {
     setActiveTab(t.id)
     if (t.size) { setWidth(t.size[0]); setHeight(t.size[1]) }
@@ -176,7 +177,9 @@ export function EditModal() {
 
   // Yalnızca bu modalın türüne ait tile'lar listelenir (E: medya, R: ajanlar)
   const tileMedia = selectedTile ? worldMedia.filter(
-    (m) => String(m.tileId) === String(selectedTile.id) && AGENT_TYPES.has(m.type) === (kind === 'agents')
+    (m) => String(m.tileId) === String(selectedTile.id)
+      && AGENT_TYPES.has(m.type) === (kind === 'agents')
+      && (kind !== 'agents' || !isGroundTile || m.type === 'roomsession')
   ) : []
 
   // Defter tile'ının defteri (kitaplık listesinden): adı ve odaya özgü olup olmadığı
@@ -1073,8 +1076,8 @@ export function EditModal() {
                 <div style={s.mediaItem}>
                   <div style={{ flex: 1, marginRight: '10px' }}>
                     <span style={s.mediaItemLabel}>
-                      {m.type === 'video' ? '🎬' : m.type === 'youtube' ? '▶️' : m.type === 'markdown' ? '📝' : m.type === 'editor' ? '📝' : m.type === 'canvas' ? '🎨' : m.type === 'session' ? '🤖' : m.type === 'roomchat' ? '🧠' : m.type === 'roomsession' ? '🏗' : m.type === 'projectview' ? '🖥' : m.type === 'bluprint' ? '📐' : m.type === 'multiagent' ? '🤝' : m.type === 'roomenv' ? '🧰' : m.type === 'defter' ? '📒' : m.type === 'sticky' ? '🗒' : m.type === 'header' ? '🔤' : '🖼'}{' '}
-                      {m.type === 'editor' ? 'Editör' : m.type === 'youtube' ? 'YouTube Video' : m.type === 'markdown' ? 'Metin' : m.type === 'canvas' ? 'Canvas' : m.type === 'session' ? 'AI Session' : m.type === 'roomchat' ? 'Oda Sohbeti' : m.type === 'roomsession' ? 'Oda Projesi' : m.type === 'projectview' ? 'ProjectView' : m.type === 'bluprint' ? 'Blueprint' : m.type === 'multiagent' ? 'MultiAgent' : m.type === 'roomenv' ? 'Agent Setups' : m.type === 'defter' ? (defterBook(m)?.book ? `Defter · ${defterBook(m).book.title}` : 'Defter') : m.type === 'sticky' ? 'Sticky Not' : m.type === 'header' ? 'Başlık' : (m.url || '').split('/').pop()}
+                      {m.type === 'video' ? '🎬' : m.type === 'youtube' ? '▶️' : m.type === 'markdown' ? '📝' : m.type === 'editor' ? '📝' : m.type === 'canvas' ? '🎨' : m.type === 'session' ? '🤖' : m.type === 'roomchat' ? '🧠' : m.type === 'roomsession' ? '👤' : m.type === 'projectview' ? '🖥' : m.type === 'bluprint' ? '📐' : m.type === 'multiagent' ? '🤝' : m.type === 'roomenv' ? '🧰' : m.type === 'defter' ? '📒' : m.type === 'sticky' ? '🗒' : m.type === 'header' ? '🔤' : '🖼'}{' '}
+                      {m.type === 'editor' ? 'Editör' : m.type === 'youtube' ? 'YouTube Video' : m.type === 'markdown' ? 'Metin' : m.type === 'canvas' ? 'Canvas' : m.type === 'session' ? 'AI Session' : m.type === 'roomchat' ? 'Oda Sohbeti' : m.type === 'roomsession' ? 'Kodcu' : m.type === 'projectview' ? 'ProjectView' : m.type === 'bluprint' ? 'Blueprint' : m.type === 'multiagent' ? 'MultiAgent' : m.type === 'roomenv' ? 'Agent Setups' : m.type === 'defter' ? (defterBook(m)?.book ? `Defter · ${defterBook(m).book.title}` : 'Defter') : m.type === 'sticky' ? 'Sticky Not' : m.type === 'header' ? 'Başlık' : (m.url || '').split('/').pop()}
                     </span>
                     {(() => {
                       const ref = defterBook(m)
@@ -1489,11 +1492,10 @@ export function EditModal() {
           {/* RoomProject (roomsession) */}
           {activeTab === 'roomsession' && (
             <div style={s.inputGroup}>
-              <p style={{ color: '#34d399', fontSize: '13px', margin: '0 0 6px', fontWeight: 600 }}>{loopEditMode ? '🔁 Oda Projesi — LoopFlow' : '💬 Oda Projesi sohbeti (RoomProject)'}</p>
+              <p style={{ color: '#34d399', fontSize: '13px', margin: '0 0 6px', fontWeight: 600 }}>{loopEditMode ? '🔁 Kodcu — LoopFlow' : '👤 Kodcu'}</p>
               <p style={{ color: '#777', fontSize: '11px', margin: '0 0 12px', lineHeight: 1.5 }}>
-                Bu odanın proje klasöründe (room-projects/&lt;oda&gt;/) çalışan <b>sohbet</b>: projeye soru sor, dosya/klasör yükle,
-                plan modunda tartış ya da küçük bir şeyi elle düzelt. Planlı geliştirme ve değişiklik turları
-                (ekip, bağımsız doğrulama, <b>Geri al</b>) için <b>🧰 Agent Setups</b>'ı kullan — ölçümde aynı işi daha ucuza yapıyor.
+                Odanın zeminindeki bu tile Kodcu agent'ını ekler. Kodcu, bu odanın proje klasöründe çalışır;
+                sohbetten proje dosyalarını ve klasörlerini ekleyebilir, modelini ve eforunu seçebilirsin.
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <div>
