@@ -2609,6 +2609,7 @@ class PersistentSession {
     this.pendingControls = new Map()         // Faz B: request_id → {resolve, reject, timeout} (control_response eşleştirme)
     this.status = 'idle'                     // Faz E: idle | running | input_needed | error (frontend rozeti)
     this.pendingAction = null                // Faz E: input_needed'da ne beklendiği { kind, toolUseId, toolName? }
+    this._subagentTasks = new Map()           // Task toolUseId → subagent profili; yalnız güvenli lifecycle sinyali SSE'ye çıkar
   }
 
   // Faz E: durum makinesi. Değişimde SSE'ye {type:'status'} yaz — frontend
@@ -2713,6 +2714,32 @@ class PersistentSession {
         if (this.onSessionId) { try { this.onSessionId(ev.session_id) } catch {} }
       }
       if (this.sink) sessionStreams.set(this.sessionId, this.sink)  // izin köprüsü
+    }
+    if (ev.type === 'assistant' && !ev.parent_tool_use_id && !ev.isSidechain) {
+      for (const block of ev.message?.content || []) {
+        if (block?.type === 'tool_use' && block.name === 'Task' && typeof block.input?.subagent_type === 'string') {
+          this._subagentTasks.set(block.id, block.input.subagent_type)
+        }
+      }
+    }
+    if (ev.type === 'user') {
+      for (const block of ev.message?.content || []) {
+        if (block?.type !== 'tool_result') continue
+        const profile = this._subagentTasks.get(block.tool_use_id)
+        if (!profile) continue
+        this._subagentTasks.delete(block.tool_use_id)
+        if (this.sink) {
+          try { this.sink.write(sseLine({ type: 'subagent_done', toolUseId: block.tool_use_id, profile })) } catch {}
+        }
+      }
+    }
+    if (ev.type === 'assistant' && ev.parent_tool_use_id && this._subagentTasks.has(ev.parent_tool_use_id) && this.sink) {
+      const tools = (ev.message?.content || []).filter(block => block?.type === 'tool_use')
+      const tool = tools.at(-1)
+      if (tool) {
+        const label = ['Edit', 'Write', 'MultiEdit', 'Bash'].includes(tool.name) ? 'Kodluyor' : 'Düşünüyor'
+        try { this.sink.write(sseLine({ type: 'subagent_activity', toolUseId: ev.parent_tool_use_id, profile: this._subagentTasks.get(ev.parent_tool_use_id), label })) } catch {}
+      }
     }
     // Aşama 1: tur kaydını forward'dan ÖNCE üret — ev.quota tarayıcıya ve loop'un
     // turn sink'ine (makeTurnSink) aynı olayla gider. modelUsage süreç boyunca

@@ -39,6 +39,7 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
   const positionWriteVersionRef = useRef(0)
   const centerNdc = useRef(new THREE.Vector2(0, 0))
   const aimKey = `${chatKind}:${id}`
+  const bubbleStatus = useStore(s => s.agentBubbleStatus[aimKey])
 
   useEffect(() => {
     if (chatKind !== 'kodcu') return undefined
@@ -239,6 +240,7 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
           </mesh>
           <group ref={tagRef}>
             <Html center distanceFactor={9} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
               <div style={{
                 color: '#f1f5f9', background: 'rgba(10,12,18,0.84)',
                 border: '1px solid #5eead466', borderRadius: 999,
@@ -246,6 +248,8 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
                 font: '800 15px "DM Sans", system-ui, sans-serif', whiteSpace: 'nowrap',
                 userSelect: 'none',
               }}>{name}</div>
+              {chatKind === 'kodcu' && bubbleStatus && <div style={{ color: '#e2e8f0', background: 'rgba(10,12,18,0.9)', border: '1px solid #94a3b866', borderRadius: 999, padding: '3px 9px', font: '600 11px "DM Sans", system-ui, sans-serif', whiteSpace: 'nowrap', boxShadow: '0 3px 10px rgba(0,0,0,0.3)' }}>{bubbleStatus}</div>}
+              </div>
             </Html>
           </group>
         </group>,

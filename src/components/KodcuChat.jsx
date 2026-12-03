@@ -47,6 +47,16 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
   const directoryInputRef = useRef(null)
   const activeAiRef = useRef(null)
   const streamingRef = useRef(false)
+  const activeSubagentsRef = useRef(new Map())
+  const statusKey = `kodcu:${mediaId}`
+  const setStatus = (key, label) => useStore.getState().setAgentBubbleStatus(key, label)
+  const clearActivity = () => {
+    const store = useStore.getState()
+    store.clearAgentBubbleStatus(statusKey)
+    for (const profile of activeSubagentsRef.current.values()) store.clearAgentBubbleStatus(`profile:${mediaId}:${profile}`)
+    activeSubagentsRef.current.clear()
+  }
+  useEffect(() => () => clearActivity(), [mediaId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadHistory = () => fetch(`${API}/${mediaId}/history`)
     .then(r => r.json())
@@ -89,18 +99,35 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
   useEffect(() => { if (active && !streaming) setTimeout(() => inputRef.current?.focus(), 30) }, [active, streaming])
 
   const applyEvent = (ev, seen) => {
+    if (ev.type === 'subagent_activity') setStatus(`profile:${mediaId}:${ev.profile}`, ev.label)
+    if (ev.type === 'subagent_done') {
+      useStore.getState().clearAgentBubbleStatus(`profile:${mediaId}:${ev.profile}`)
+      activeSubagentsRef.current.delete(ev.toolUseId)
+    }
+    if (ev.type === 'status') {
+      if (ev.status === 'input_needed') {
+        setStatus(statusKey, 'Bekliyor')
+        for (const profile of activeSubagentsRef.current.values()) setStatus(`profile:${mediaId}:${profile}`, 'Bekliyor')
+      } else if (ev.status === 'running') {
+        setStatus(statusKey, 'Düşünüyor')
+        for (const profile of activeSubagentsRef.current.values()) setStatus(`profile:${mediaId}:${profile}`, 'Düşünüyor')
+      }
+    }
     if (ev.type === 'permission_request') {
+      setStatus(statusKey, 'Bekliyor')
       setPerms(p => p.some(x => x.toolUseId === ev.toolUseId) ? p : [...p, { toolUseId: ev.toolUseId, toolName: ev.toolName, toolInput: ev.toolInput }])
     }
     if (ev.type === 'ask_question') {
+      setStatus(statusKey, 'Bekliyor')
       setQuestions(q => q.some(x => x.toolUseId === ev.toolUseId) ? q : [...q, { toolUseId: ev.toolUseId, questions: ev.questions || [] }])
     }
     if (ev.type === 'plan_review') {
+      setStatus(statusKey, 'Bekliyor')
       setPlans(p => p.some(x => x.toolUseId === ev.toolUseId) ? p : [...p, { toolUseId: ev.toolUseId, plan: ev.plan || '' }])
       const pid = `plan-${ev.toolUseId}`
       setMessages(m => m.some(x => x.id === pid) ? m : [...m, { id: pid, role: 'ai', content: `📋 **Plan**\n\n${ev.plan || ''}` }])
     }
-    if (ev.type === 'system' && ev.subtype === 'thinking_tokens') setThinking(true)
+    if (ev.type === 'system' && ev.subtype === 'thinking_tokens') { setThinking(true); setStatus(statusKey, 'Düşünüyor') }
 
     if (ev.type === 'delta' && ev.text) {
       setThinking(false)
@@ -117,6 +144,12 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
     }
 
     if (ev.type === 'assistant') {
+      if (ev.parent_tool_use_id && activeSubagentsRef.current.has(ev.parent_tool_use_id)) {
+        const profile = activeSubagentsRef.current.get(ev.parent_tool_use_id)
+        const subTools = (ev.message?.content || []).filter(block => block.type === 'tool_use')
+        const subTool = subTools.at(-1)
+        if (subTool) setStatus(`profile:${mediaId}:${profile}`, ['Edit', 'Write', 'MultiEdit', 'Bash'].includes(subTool.name) ? 'Kodluyor' : 'Düşünüyor')
+      }
       const msgId = ev.message?.id
       const blocks = ev.message?.content ?? []
       const textBlock = blocks.find(b => b.type === 'text' && b.text)
@@ -134,6 +167,12 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
         }
       }
       for (const b of blocks.filter(b => b.type === 'tool_use')) {
+        if (b.name === 'Task' && typeof b.input?.subagent_type === 'string') {
+          activeSubagentsRef.current.set(b.id, b.input.subagent_type)
+          setStatus(`profile:${mediaId}:${b.input.subagent_type}`, 'Düşünüyor')
+        } else if (!ev.parent_tool_use_id) {
+          setStatus(statusKey, ['Edit', 'Write', 'MultiEdit', 'Bash'].includes(b.name) ? 'Kodluyor' : 'Düşünüyor')
+        }
         const tid = `stream-tc-${b.id}`
         const cmd = b.input?.command || b.input?.description || b.input?.file_path || b.name
         setMessages(m => m.some(x => x.id === tid) ? m : [...m, { id: tid, role: 'tool_call', content: cmd, toolName: b.name }])
@@ -219,6 +258,8 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
     const text = draft.trim()
     if ((!text && !pendingFiles.length) || streaming) return
     setStreaming(true)
+    clearActivity()
+    setStatus(statusKey, 'Düşünüyor')
     streamingRef.current = true
     setThinking(false)
     activeAiRef.current = null
@@ -275,6 +316,7 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
       setMessages(m => [...m, { id: `e-${Date.now()}`, role: 'error', content: err.message }])
       setUploadError(err.message)
     } finally {
+      clearActivity()
       setStreaming(false)
       streamingRef.current = false
       setThinking(false)

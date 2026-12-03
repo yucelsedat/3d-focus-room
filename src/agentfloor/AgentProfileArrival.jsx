@@ -25,6 +25,7 @@ export default function AgentProfileArrival({ tileWidth, roomEnvId, companions =
   const arrivalsRef = useRef(new Map())
   const tagsRef = useRef({})
   const [arrivals, setArrivals] = useState([])
+  const bubbleStatuses = useStore(s => s.agentBubbleStatus)
   const sideMigrationRef = useRef(false)
   const desired = companions.filter(agent => String(agent.roomEnvId) === String(roomEnvId))
 
@@ -100,7 +101,7 @@ export default function AgentProfileArrival({ tileWidth, roomEnvId, companions =
         character.speed = 3.4
         entry = { character, side: [right.x, right.z] }
         arrivalsRef.current.set(id, entry)
-        setArrivals(items => items.some(item => item.name === id) ? items : [...items, { name: id }])
+        setArrivals(items => items.some(item => item.name === id) ? items : [...items, { name: id, kodcuId: String(agent.kodcuId) }])
       } else {
         const character = entry.character
         character.seat = seat
@@ -126,7 +127,10 @@ export default function AgentProfileArrival({ tileWidth, roomEnvId, companions =
     {createPortal(<group ref={rootRef}>{arrivals.map(item => (
       <group key={item.name} ref={element => { if (element) tagsRef.current[item.name] = element; else delete tagsRef.current[item.name] }}>
         <Html center distanceFactor={9} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
-          <div style={{ color: '#f1f5f9', background: 'rgba(10,12,18,0.84)', border: '1px solid #5eead466', borderRadius: 999, boxShadow: '0 4px 14px rgba(0,0,0,0.35)', padding: '5px 12px', font: '800 14px "DM Sans", system-ui, sans-serif', whiteSpace: 'nowrap', userSelect: 'none' }}>{item.name}</div>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+            <div style={{ color: '#f1f5f9', background: 'rgba(10,12,18,0.84)', border: '1px solid #5eead466', borderRadius: 999, boxShadow: '0 4px 14px rgba(0,0,0,0.35)', padding: '5px 12px', font: '800 14px "DM Sans", system-ui, sans-serif', whiteSpace: 'nowrap', userSelect: 'none' }}>{item.name}</div>
+            {bubbleStatuses[`profile:${item.kodcuId}:${item.name}`] && <div style={{ color: '#e2e8f0', background: 'rgba(10,12,18,0.9)', border: '1px solid #94a3b866', borderRadius: 999, padding: '3px 9px', font: '600 11px "DM Sans", system-ui, sans-serif', whiteSpace: 'nowrap' }}>{bubbleStatuses[`profile:${item.kodcuId}:${item.name}`]}</div>}
+          </div>
         </Html>
       </group>
     ))}</group>, scene)}
