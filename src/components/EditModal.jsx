@@ -140,7 +140,7 @@ export function EditModal() {
     { id: 'roomenv',     kind: 'agents', label: '🧰 Agent Setups', size: [ROOMENV_W, ROOMENV_H] },
     { id: 'editor',      kind: 'agents', label: '📝 Editör',       size: [8, 5] },
     { id: 'session',     kind: 'agents', label: '🤖 Session',     size: [6, 4] },
-    { id: 'roomchat',    kind: 'agents', label: '🧠 RoomChat',    size: [6, 4] },
+    { id: 'roomchat',    kind: 'agents', label: '🧠 Room Memory', size: [1, 1] },
     { id: 'roomsession', kind: 'agents', label: '👤 Kodcu', size: [1, 1] },
     { id: 'projectview', kind: 'agents', label: '🖥 ProjectView', size: [3, 1] },
     { id: 'bluprint',    kind: 'agents', label: '📐 Blueprint',   size: [6, 4] },
@@ -150,7 +150,9 @@ export function EditModal() {
   const AGENT_TYPES = new Set([...TABS.filter(t => t.kind === 'agents').map(t => t.id), 'multiagent'])
   const kind = loopEditMode ? 'agents' : modalKind
   const isGroundTile = typeof selectedTile?.id === 'number'
-  const visibleTabs = TABS.filter(t => t.kind === kind && (kind !== 'agents' || (isGroundTile ? t.id === 'roomsession' : t.id !== 'roomsession')))
+  // Kodcu ve Room Memory zemine konan ajanlardır; duvar tile'larında sekmeleri yok.
+  const FLOOR_AGENT_TYPES = new Set(['roomsession', 'roomchat'])
+  const visibleTabs = TABS.filter(t => t.kind === kind && (kind !== 'agents' || FLOOR_AGENT_TYPES.has(t.id) === isGroundTile))
   const selectTab = (t) => {
     setActiveTab(t.id)
     if (t.size) { setWidth(t.size[0]); setHeight(t.size[1]) }
@@ -179,7 +181,7 @@ export function EditModal() {
   const tileMedia = selectedTile ? worldMedia.filter(
     (m) => String(m.tileId) === String(selectedTile.id)
       && AGENT_TYPES.has(m.type) === (kind === 'agents')
-      && (kind !== 'agents' || !isGroundTile || m.type === 'roomsession')
+      && (kind !== 'agents' || !isGroundTile || FLOOR_AGENT_TYPES.has(m.type))
   ) : []
 
   // Defter tile'ının defteri (kitaplık listesinden): adı ve odaya özgü olup olmadığı
@@ -286,7 +288,7 @@ export function EditModal() {
   }
 
   // Kopyala/Kes butonları için medya tip etiketleri
-  const mediaTypeLabel = { image: 'Resim', video: 'Video', youtube: 'YouTube', embed: 'Embed', markdown: 'Metin', canvas: 'Canvas', header: 'Başlık', sticky: 'Sticky Not', session: 'AI Session', roomchat: 'Oda Sohbeti', roomsession: 'Oda Projesi', projectview: 'ProjectView', bluprint: 'Blueprint', defter: 'Defter', editor: 'Editör' }
+  const mediaTypeLabel = { image: 'Resim', video: 'Video', youtube: 'YouTube', embed: 'Embed', markdown: 'Metin', canvas: 'Canvas', header: 'Başlık', sticky: 'Sticky Not', session: 'AI Session', roomchat: 'Room Memory', roomsession: 'Kodcu', projectview: 'ProjectView', bluprint: 'Blueprint', defter: 'Defter', editor: 'Editör' }
 
   // Defter sekmesi: kitaplıktan seçilen (ya da yeni oluşturulan) defter duvara metin tile
   // boyutunda (4 × 5) basılır. Tile yalnızca referans tutar: { notebook: 'lib:<id>' }.
@@ -1077,7 +1079,7 @@ export function EditModal() {
                   <div style={{ flex: 1, marginRight: '10px' }}>
                     <span style={s.mediaItemLabel}>
                       {m.type === 'video' ? '🎬' : m.type === 'youtube' ? '▶️' : m.type === 'markdown' ? '📝' : m.type === 'editor' ? '📝' : m.type === 'canvas' ? '🎨' : m.type === 'session' ? '🤖' : m.type === 'roomchat' ? '🧠' : m.type === 'roomsession' ? '👤' : m.type === 'projectview' ? '🖥' : m.type === 'bluprint' ? '📐' : m.type === 'multiagent' ? '🤝' : m.type === 'roomenv' ? '🧰' : m.type === 'defter' ? '📒' : m.type === 'sticky' ? '🗒' : m.type === 'header' ? '🔤' : '🖼'}{' '}
-                      {m.type === 'editor' ? 'Editör' : m.type === 'youtube' ? 'YouTube Video' : m.type === 'markdown' ? 'Metin' : m.type === 'canvas' ? 'Canvas' : m.type === 'session' ? 'AI Session' : m.type === 'roomchat' ? 'Oda Sohbeti' : m.type === 'roomsession' ? 'Kodcu' : m.type === 'projectview' ? 'ProjectView' : m.type === 'bluprint' ? 'Blueprint' : m.type === 'multiagent' ? 'MultiAgent' : m.type === 'roomenv' ? 'Agent Setups' : m.type === 'defter' ? (defterBook(m)?.book ? `Defter · ${defterBook(m).book.title}` : 'Defter') : m.type === 'sticky' ? 'Sticky Not' : m.type === 'header' ? 'Başlık' : (m.url || '').split('/').pop()}
+                      {m.type === 'editor' ? 'Editör' : m.type === 'youtube' ? 'YouTube Video' : m.type === 'markdown' ? 'Metin' : m.type === 'canvas' ? 'Canvas' : m.type === 'session' ? 'AI Session' : m.type === 'roomchat' ? 'Room Memory' : m.type === 'roomsession' ? 'Kodcu' : m.type === 'projectview' ? 'ProjectView' : m.type === 'bluprint' ? 'Blueprint' : m.type === 'multiagent' ? 'MultiAgent' : m.type === 'roomenv' ? 'Agent Setups' : m.type === 'defter' ? (defterBook(m)?.book ? `Defter · ${defterBook(m).book.title}` : 'Defter') : m.type === 'sticky' ? 'Sticky Not' : m.type === 'header' ? 'Başlık' : (m.url || '').split('/').pop()}
                     </span>
                     {(() => {
                       const ref = defterBook(m)
@@ -1452,10 +1454,10 @@ export function EditModal() {
           {/* RoomChat */}
           {activeTab === 'roomchat' && (
             <div style={s.inputGroup}>
-              <p style={{ color: '#a78bfa', fontSize: '13px', margin: '0 0 6px', fontWeight: 600 }}>🧠 Oda Sohbeti (RoomChat)</p>
+              <p style={{ color: '#a78bfa', fontSize: '13px', margin: '0 0 6px', fontWeight: 600 }}>🧠 Room Memory</p>
               <p style={{ color: '#777', fontSize: '11px', margin: '0 0 12px', lineHeight: 1.5 }}>
-                Bu tile, bu odadaki metin ve canvas yazılarından graphify ile <b>ayrı bir bilgi grafı</b> kurar ve
-                yalnızca o bağlamla sohbet eder. Tile'daki <b>⟳ Güncelle</b> butonuyla grafı yeniden oluşturursun.
+                Odanın zeminindeki bu tile Room Memory agent'ını ekler. Odadaki metin ve canvas yazılarından graphify ile
+                <b> ayrı bir bilgi grafı</b> kurar ve yalnızca o bağlamla sohbet eder; grafı sohbetteki <b>⟳ Güncelle</b> ile yenilersin.
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <div>

@@ -2041,7 +2041,11 @@ const BLUPRINT_VARIANT = {
   emptyHint:  'Önce ⟳ Üret ile proje klasörünü reconstruct et, sonra sohbet et.',
 }
 
-function RoomChatMesh(props) { return <SkillChatMesh {...props} variant={ROOMCHAT_VARIANT} /> }
+function RoomChatMesh({ floorAnchor = false, ...props }) {
+  // Zemindeki RoomChat tile'ı Room Memory ajanı olur; sohbet AgentChatModal'da açılır.
+  if (floorAnchor) return <AgentInstaller id={props.id} tileWidth={props.width} name="Room Memory" role="roommemory" chatKind="roommemory" floorAnchor standX={0} />
+  return <SkillChatMesh {...props} variant={ROOMCHAT_VARIANT} />
+}
 function BluprintMesh(props) { return <SkillChatMesh {...props} variant={BLUPRINT_VARIANT} /> }
 
 function SkillChatMesh({ id, width, height, variant }) {
@@ -2732,11 +2736,11 @@ export function MediaOverlay({ id, type, url, width, height, position, rotation,
 
   const offsetX = (width - 1) / 2
   const offsetY = (height - 1) / 2
-  const floorKodcu = isRoomSession && /^\d+$/.test(String(tileId ?? ''))
+  const floorAgent = (isRoomSession || isRoomChat) && /^\d+$/.test(String(tileId ?? ''))
 
   return (
     <group position={position} rotation={rotation}>
-      <group position={floorKodcu ? [0, 0, 0] : [offsetX, offsetY, 0]}>
+      <group position={floorAgent ? [0, 0, 0] : [offsetX, offsetY, 0]}>
         {isHeader ? (
           <HeaderMesh id={id} content={content} width={width} height={height} />
         ) : isSticky ? (
@@ -2744,9 +2748,9 @@ export function MediaOverlay({ id, type, url, width, height, position, rotation,
         ) : isSession ? (
           <SessionMesh id={id} width={width} height={height} />
         ) : isRoomChat ? (
-          <RoomChatMesh id={id} width={width} height={height} />
+          <RoomChatMesh id={id} width={width} height={height} floorAnchor={floorAgent} />
         ) : isRoomSession ? (
-          <RoomSessionMesh id={id} width={width} height={height} floorAnchor={floorKodcu} />
+          <RoomSessionMesh id={id} width={width} height={height} floorAnchor={floorAgent} />
         ) : isProjectView ? (
           <ProjectViewMesh id={id} width={width} height={height} />
         ) : isBluprint ? (

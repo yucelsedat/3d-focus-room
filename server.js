@@ -4043,11 +4043,14 @@ app.post('/api/roomchat/export', async (req, res) => {
 
 // ─── Room Session endpoints (izole proje klasöründe çalışan AI session) ──────
 
+// Zemine konan ajanlar: Kodcu (roomsession) ve Room Memory (roomchat) konumu aynı tabloda.
+const FLOOR_AGENT_TYPES = new Set(['roomsession', 'roomchat'])
+
 app.get('/api/roomsession/:mediaId/agent-position', async (req, res) => {
   try {
     const mediaId = BigInt(req.params.mediaId)
     const media = await prisma.media.findUnique({ where: { id: mediaId }, select: { type: true } })
-    if (!media || media.type !== 'roomsession') return res.status(404).json({ error: 'Kodcu bulunamadı' })
+    if (!media || !FLOOR_AGENT_TYPES.has(media.type)) return res.status(404).json({ error: 'Ajan bulunamadı' })
     const position = await prisma.agentPosition.findUnique({ where: { mediaId } })
     res.json({ position: position ? [position.x, position.y, position.z] : null })
   } catch (err) {
@@ -4063,7 +4066,7 @@ app.put('/api/roomsession/:mediaId/agent-position', async (req, res) => {
       return res.status(400).json({ error: 'Geçersiz konum' })
     }
     const media = await prisma.media.findUnique({ where: { id: mediaId }, select: { type: true } })
-    if (!media || media.type !== 'roomsession') return res.status(404).json({ error: 'Kodcu bulunamadı' })
+    if (!media || !FLOOR_AGENT_TYPES.has(media.type)) return res.status(404).json({ error: 'Ajan bulunamadı' })
     await prisma.agentPosition.upsert({
       where: { mediaId },
       create: { mediaId, x: position[0], y: position[1], z: position[2] },

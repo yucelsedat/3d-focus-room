@@ -18,6 +18,8 @@ const tmpPlayer = new THREE.Vector3()
 const tmpSummonTarget = new THREE.Vector3()
 const tmpSummonDirection = new THREE.Vector3()
 const tmpPresence = new THREE.Vector3()
+// Zemine konan, çağrılabilen ve konumu saklanan ajanlar (Kodcu, Room Memory).
+const FLOOR_AGENTS = new Set(['kodcu', 'roommemory'])
 
 export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role = 'kurulumcu', chatKind = 'installer', standX = null, floorAnchor = false }) {
   // ROOMENV ilk sütunu 4 duvar birimi genişliğinde → varsayılan duruş sütunun merkezi.
@@ -40,9 +42,10 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
   const centerNdc = useRef(new THREE.Vector2(0, 0))
   const aimKey = `${chatKind}:${id}`
   const bubbleStatus = useStore(s => s.agentBubbleStatus[aimKey])
+  const floorAgent = FLOOR_AGENTS.has(chatKind)
 
   useEffect(() => {
-    if (chatKind !== 'kodcu') return undefined
+    if (!floorAgent) return undefined
     const version = positionWriteVersionRef.current
     fetch(`/api/roomsession/${id}/agent-position`)
       .then(response => response.ok ? response.json() : null)
@@ -53,7 +56,7 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
       })
       .catch(() => {})
     return undefined
-  }, [chatKind, id, aimKey])
+  }, [floorAgent, id, aimKey])
 
   useEffect(() => {
     const root = rootRef.current
@@ -149,7 +152,7 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
       root.rotation.set(0, Math.atan2(tmpN.x, tmpN.z), 0)
     }
     root.scale.setScalar(SCALE)
-    if (chatKind === 'kodcu' && !restoredPositionRef.current) {
+    if (floorAgent && !restoredPositionRef.current) {
       restoredPositionRef.current = true
       const savedPosition = useStore.getState().agentWorldPositions[aimKey]
       if (savedPosition) {
@@ -161,7 +164,7 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
     }
     const st = useStore.getState()
     const summon = st.agentSummonRequest
-    if (chatKind === 'kodcu' && summon?.key === aimKey && summon.token !== lastSummonTokenRef.current) {
+    if (floorAgent && summon?.key === aimKey && summon.token !== lastSummonTokenRef.current) {
       lastSummonTokenRef.current = summon.token
       root.updateMatrixWorld(true)
       state.camera.getWorldPosition(tmpSummonTarget)
@@ -190,7 +193,7 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
     state.camera.getWorldPosition(tmpPlayer)
     root.worldToLocal(tmpPlayer)
     const dt = Math.min(delta, 0.1)
-    if (chatKind === 'kodcu') {
+    if (floorAgent) {
       character.setCodingActivity(st.agentBubbleStatus[aimKey])
       character.update(dt, state.clock.elapsedTime, false, tmpPlayer)
     } else {
@@ -249,7 +252,7 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
                 font: '800 15px "DM Sans", system-ui, sans-serif', whiteSpace: 'nowrap',
                 userSelect: 'none',
               }}>{name}</div>
-              {chatKind === 'kodcu' && bubbleStatus && <div style={{ color: '#e2e8f0', background: 'rgba(10,12,18,0.9)', border: '1px solid #94a3b866', borderRadius: 999, padding: '3px 9px', font: '600 11px "DM Sans", system-ui, sans-serif', whiteSpace: 'nowrap', boxShadow: '0 3px 10px rgba(0,0,0,0.3)' }}>{bubbleStatus}</div>}
+              {floorAgent && bubbleStatus && <div style={{ color: '#e2e8f0', background: 'rgba(10,12,18,0.9)', border: '1px solid #94a3b866', borderRadius: 999, padding: '3px 9px', font: '600 11px "DM Sans", system-ui, sans-serif', whiteSpace: 'nowrap', boxShadow: '0 3px 10px rgba(0,0,0,0.3)' }}>{bubbleStatus}</div>}
               </div>
             </Html>
           </group>
