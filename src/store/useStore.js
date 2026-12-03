@@ -45,6 +45,7 @@ export const useStore = create((set) => ({
   agentChatMinimized: false,
   agentSummonRequest: null, // { key, token } — küçültülmüş Kodcu penceresinden agent çağırma
   agentPresence: {}, // sahnedeki Kodcu konumu (yalnızca diğer ajanların yanına yürümek için)
+  agentBubbleStatus: {}, // 3D ajan etiketlerinin altındaki kısa çalışma durumu
   agentWorldPositions: readAgentWorldPositions(), // Kodcu'nun son çağrıldığı konum; yenilemede de korunur
   aimedAgent: null, // fare kilitliyken nişangâhın üstünde olduğu ajan ('tür:tile') → Crosshair el simgesi
   roomSessionSync: null,      // { id, source: 'tile'|'modal', token } — modal/tile aynı oturumun geçmişini tazelesin
@@ -103,6 +104,15 @@ export const useStore = create((set) => ({
     const previous = state.agentPresence[key]
     if (previous && previous.position.every((value, i) => Math.abs(value - position[i]) < 0.12) && Math.abs(previous.yaw - yaw) < 0.08) return state
     return { agentPresence: { ...state.agentPresence, [key]: { position, yaw } } }
+  }),
+  setAgentBubbleStatus: (key, label) => set((state) => (
+    state.agentBubbleStatus[key] === label ? state : { agentBubbleStatus: { ...state.agentBubbleStatus, [key]: label } }
+  )),
+  clearAgentBubbleStatus: (key) => set((state) => {
+    if (!(key in state.agentBubbleStatus)) return state
+    const agentBubbleStatus = { ...state.agentBubbleStatus }
+    delete agentBubbleStatus[key]
+    return { agentBubbleStatus }
   }),
   clearAgentPresence: (key) => set((state) => {
     if (!state.agentPresence[key]) return state
