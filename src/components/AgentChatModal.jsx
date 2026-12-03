@@ -42,6 +42,8 @@ export function AgentChatModal() {
 
 function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
   const { key, kind, targetId, minimized } = chat
+  const floorAgent = kind === 'kodcu' || kind === 'roommemory'
+  const agentIcon = kind === 'roommemory' ? '🧠' : '👤'
   const submitAgentIdea = useStore(s => s.submitAgentIdea)
   const close = useStore(s => s.closeAgentChat)
   const minimize = useStore(s => s.minimizeAgentChat)
@@ -128,24 +130,24 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
     position: 'fixed', zIndex: 2147483646, display: 'flex', flexDirection: 'column', overflow: 'hidden',
     color: '#e5e7eb', background: '#0b1220', border: '1px solid #334155', borderRadius: 12,
     boxShadow: '0 20px 70px #0009', fontFamily: 'system-ui, sans-serif',
-    width: kind === 'terminal' ? 'min(1080px, calc(100vw - 24px))' : kind === 'kodcu' ? 'min(760px, calc(100vw - 24px))' : 'min(560px, calc(100vw - 28px))',
-    height: kind === 'terminal' ? 'min(720px, calc(100dvh - 24px))' : kind === 'kodcu' ? 'calc(100dvh - 16px)' : 'min(460px, calc(100dvh - 28px))',
+    width: kind === 'terminal' ? 'min(1080px, calc(100vw - 24px))' : floorAgent ? 'min(760px, calc(100vw - 24px))' : 'min(560px, calc(100vw - 28px))',
+    height: kind === 'terminal' ? 'min(720px, calc(100dvh - 24px))' : floorAgent ? 'calc(100dvh - 16px)' : 'min(460px, calc(100dvh - 28px))',
     left: '50%', top: '50%', transform: 'translate(-50%, -50%)',
   }
 
   return (
     <>
       {minimized && (
-        <div data-agent-chat-ui style={{ ...shell, width: `min(${DOCK_W}px, calc(100vw - 24px))`, height: 36, ...(finished && kind === 'kodcu' ? { animation: 'kodcu-chat-finished 900ms ease-in-out infinite' } : {}), ...(dockPosition
+        <div data-agent-chat-ui style={{ ...shell, width: `min(${DOCK_W}px, calc(100vw - 24px))`, height: 36, ...(finished && floorAgent ? { animation: 'kodcu-chat-finished 900ms ease-in-out infinite' } : {}), ...(dockPosition
           ? { left: dockPosition.x, top: dockPosition.y, bottom: 'auto', transform: 'translateX(-50%)' }
           : { left: `calc(50% + ${slotOffset}px)`, top: 'auto', bottom: 14, transform: 'translateX(-50%)' }), borderRadius: 7 }}>
           <div onPointerDown={startDragging} onDoubleClick={() => restore(key)} style={{ height: 36, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6, padding: '0 6px 0 10px', background: '#111827', cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none' }}>
             <span style={{ width: 7, height: 7, borderRadius: 99, flexShrink: 0, background: busy ? '#fbbf24' : '#5eead4' }} />
-            {kind === 'kodcu' && <span aria-hidden="true" style={{ fontSize: 14 }}>👤</span>}
+            {floorAgent && <span aria-hidden="true" style={{ fontSize: 14 }}>{agentIcon}</span>}
             <strong style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#f1f5f9', font: '700 12px system-ui, sans-serif' }}>{label}{busyTag}</strong>
-            {kind === 'kodcu' && (
+            {floorAgent && (
               <button
-                type="button" title="Kodcu'yu yanıma çağır" aria-label="Kodcu'yu yanıma çağır"
+                type="button" title={`${label} ajanını yanıma çağır`} aria-label={`${label} ajanını yanıma çağır`}
                 onClick={() => summonAgent(key)}
                 style={{ height: 24, padding: '0 8px', border: '1px solid #2dd4bf66', borderRadius: 5, color: '#99f6e4', background: '#0f766e33', font: '700 11px system-ui, sans-serif', cursor: 'pointer', whiteSpace: 'nowrap' }}
               >Çağır</button>
@@ -159,14 +161,14 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
       <section data-agent-chat-ui role="dialog" aria-modal={!minimized} aria-hidden={minimized} aria-label={`${label} ile sohbet`} style={{ ...shell, display: minimized ? 'none' : 'flex' }} onMouseDown={event => event.stopPropagation()}>
         <div style={{ height: 48, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '0 12px 0 16px', background: '#111827', borderBottom: '1px solid #283244' }}>
           <span style={{ width: 8, height: 8, borderRadius: 99, background: busy ? '#fbbf24' : '#5eead4', boxShadow: `0 0 10px ${busy ? '#fbbf2488' : '#5eead488'}` }} />
-          {kind === 'kodcu' && <span aria-hidden="true" style={{ fontSize: 17 }}>👤</span>}
+          {floorAgent && <span aria-hidden="true" style={{ fontSize: 17 }}>{agentIcon}</span>}
           {kind === 'terminal' && <span aria-hidden="true" style={{ color: '#5eead4', font: '700 14px ui-monospace, monospace' }}>{'>_'}</span>}
           <strong style={{ flex: 1, color: '#f1f5f9', font: '700 14px system-ui, sans-serif' }}>{kind === 'terminal' ? 'Terminal' : label}</strong>
-          {kind === 'kodcu' && (
+          {floorAgent && (
             <>
-              <button type="button" title="Terminali aç" aria-label="Terminali aç" onClick={() => openAgentChat('Terminal', targetId, 'terminal')} style={{ ...buttonStyle, width: 'auto', padding: '0 9px', border: '1px solid #334155', font: '700 12px ui-monospace, monospace' }}>{'>_'} Terminal</button>
+              {kind === 'kodcu' && <button type="button" title="Terminali aç" aria-label="Terminali aç" onClick={() => openAgentChat('Terminal', targetId, 'terminal')} style={{ ...buttonStyle, width: 'auto', padding: '0 9px', border: '1px solid #334155', font: '700 12px ui-monospace, monospace' }}>{'>_'} Terminal</button>}
               <button
-                type="button" title="Kodcu ayarları" aria-label="Kodcu ayarları"
+                type="button" title={`${label} ayarları`} aria-label={`${label} ayarları`}
                 aria-expanded={settingsOpen} aria-controls={`kodcu-settings-${key}`}
                 style={{ ...buttonStyle, color: settingsOpen ? '#5eead4' : '#cbd5e1', fontSize: 18 }}
                 onClick={() => setSettingsOpen(open => !open)}
@@ -178,8 +180,8 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
           </button>
           <button type="button" title="Sohbeti kapat" aria-label="Sohbeti kapat" style={{ ...buttonStyle, fontSize: 19 }} onClick={closeChat} onMouseEnter={e => { e.currentTarget.style.background = '#7f1d1d'; e.currentTarget.style.color = '#fff' }} onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = '#cbd5e1' }}>×</button>
         </div>
-        {kind === 'kodcu' ? (
-          <KodcuChat mediaId={targetId} active={!minimized} onBusyChange={setBusy} settingsOpen={settingsOpen} settingsId={`kodcu-settings-${key}`} />
+        {floorAgent ? (
+          <KodcuChat mediaId={targetId} kind={kind} active={!minimized} onBusyChange={setBusy} settingsOpen={settingsOpen} settingsId={`kodcu-settings-${key}`} />
         ) : kind === 'terminal' ? (
           <TerminalPanel mediaId={targetId} />
         ) : (

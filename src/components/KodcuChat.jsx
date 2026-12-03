@@ -12,7 +12,19 @@ import { pasteRichTextAsMarkdown } from '../utils/richTextToMarkdown'
 // Bir tur bitince roomSessionSync ile tile'a haber verir (tile da bize verir) → iki görünüm
 // aynı konuşmayı gösterir. Oda ortamı onaylı değilse sunucu kapısı hatası sohbete düşer.
 
-const API = '/api/roomsession'
+// Aynı sohbet gövdesi iki zemin ajanına hizmet eder. Room Memory, RoomChat tile'ının
+// /api/roomchat oturumudur: dosya/klasör eki yok, onun yerine oda grafı (⟳ Güncelle) ve
+// mesajı grafın raw/ klasörüne kaydetme (💾) var.
+const FLOOR_AGENT_CHATS = {
+  kodcu: {
+    api: '/api/roomsession', name: 'Kodcu', tileType: 'roomsession', files: true,
+    greeting: 'Bu odanın proje klasöründe kod yazarım — ne geliştirelim?',
+  },
+  roommemory: {
+    api: '/api/roomchat', name: 'Room Memory', tileType: 'roomchat', graph: true,
+    greeting: 'Bu odadaki metin ve canvas yazılarından kurulan bilgi grafıyla konuşurum. Önce ⟳ Güncelle ile grafı kur, sonra odaya dair sor.',
+  },
+}
 const FONT = '"DM Sans", system-ui, sans-serif'
 const MONO = '"JetBrains Mono", ui-monospace, monospace'
 
@@ -22,7 +34,9 @@ const postDecision = (body) => fetch('/api/permission/decision', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 }).catch(() => {})
 
-export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false, settingsId }) {
+export function KodcuChat({ mediaId, kind = 'kodcu', active, onBusyChange, settingsOpen = false, settingsId }) {
+  const agent = FLOOR_AGENT_CHATS[kind]
+  const API = agent.api
   const roomSessionSync = useStore(s => s.roomSessionSync)
   const [messages, setMessages] = useState([])
   const [loaded, setLoaded] = useState(false)
@@ -41,6 +55,9 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
   const [perms, setPerms] = useState([])
   const [questions, setQuestions] = useState([])
   const [plans, setPlans] = useState([])
+  const [graph, setGraph] = useState(null)
+  const [rebuildLog, setRebuildLog] = useState('')
+  const [rebuilding, setRebuilding] = useState(false)
   const scrollRef = useRef(null)
   const inputRef = useRef(null)
   const fileInputRef = useRef(null)
@@ -48,7 +65,7 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
   const activeAiRef = useRef(null)
   const streamingRef = useRef(false)
   const activeSubagentsRef = useRef(new Map())
-  const statusKey = `kodcu:${mediaId}`
+  const statusKey = `${kind}:${mediaId}`
   const setStatus = (key, label) => useStore.getState().setAgentBubbleStatus(key, label)
   const clearActivity = () => {
     const store = useStore.getState()
@@ -68,6 +85,7 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
         setEffort(data.effort || 'normal')
         setPermissionMode(data.permissionMode || 'bypassPermissions')
         if (typeof data.skills === 'boolean') setSkills(data.skills)
+        if (data.graph) setGraph(data.graph)
       }
     })
     .catch(() => setMessages([{ id: 'load-err', role: 'error', content: 'Geçmiş yüklenemedi' }]))
@@ -76,12 +94,13 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
   useEffect(() => { loadHistory() }, [mediaId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    if (!agent.files) return undefined
     let cancelled = false
     fetch(`${API}/${mediaId}/folders`).then(r => r.json()).then(data => {
       if (!cancelled) setFolders(Array.isArray(data.folders) ? data.folders : [])
     }).catch(() => {})
     return () => { cancelled = true }
-  }, [mediaId])
+  }, [mediaId, API, agent.files])
 
   // Tile aynı oturumda bir tur bitirdi → geçmişi tazele (kendi turumuz sürerken değil).
   useEffect(() => {
@@ -260,7 +279,7 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
   const send = async (event) => {
     event?.preventDefault()
     const text = draft.trim()
-    if ((!text && !pendingFiles.length) || streaming) return
+    if ((!text && !pendingFiles.length) || streaming || rebuilding) return
     setStreaming(true)
     clearActivity()
     setStatus(statusKey, 'Düşünüyor')
@@ -332,6 +351,55 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
 
   const interrupt = () => { fetch(`${API}/${mediaId}/interrupt`, { method: 'POST' }).catch(() => {}) }
 
+  // Room Memory: odanın metinlerinden grafı (yeniden) kur — RoomChat tile'ındaki Güncelle ile aynı uç.
+  const rebuild = async () => {
+    if (rebuilding || streaming) return
+    setRebuilding(true)
+    setStatus(statusKey, 'Düşünüyor')
+    setRebuildLog('Oda metinleri toplanıyor…')
+    try {
+      const resp = await fetch(`${API}/${mediaId}/rebuild`, { method: 'POST' })
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}))
+        throw new Error(err.error || `HTTP ${resp.status}`)
+      }
+      const reader = resp.body.getReader()
+      const decoder = new TextDecoder()
+      let buf = ''
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buf += decoder.decode(value, { stream: true })
+        const lines = buf.split('\n')
+        buf = lines.pop() ?? ''
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue
+          let ev
+          try { ev = JSON.parse(line.slice(6)) } catch { continue }
+          if (ev.type === 'error') setRebuildLog(`Hata: ${ev.message}`)
+          if (ev.type === 'assistant') {
+            const blocks = ev.message?.content ?? []
+            const tool = blocks.find(b => b.type === 'tool_use')
+            const text = blocks.find(b => b.type === 'text' && b.text)?.text
+            if (tool) setRebuildLog(`⚙ ${String(tool.input?.command || tool.input?.description || tool.name).slice(0, 140)}`)
+            else if (text) setRebuildLog(text.slice(0, 160))
+          }
+        }
+      }
+    } catch (err) {
+      setRebuildLog(`Hata: ${err.message}`)
+    } finally {
+      clearActivity()
+      setRebuilding(false)
+      loadHistory()
+    }
+  }
+
+  const exportMessage = (content) => fetch(`${API}/export`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mediaId, content, role: 'ai', slug: content.slice(0, 30).toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').slice(0, 25) || 'message' }),
+  }).then(r => r.ok)
+
   const onKeyDown = (event) => {
     event.stopPropagation()
     if (event.key === 'Escape' && mention) { setMention(null); return }
@@ -353,49 +421,58 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
         <div
           id={settingsId}
           role="region"
-          aria-label="Kodcu ayarları"
+          aria-label={`${agent.name} ayarları`}
           data-agent-chat-ui
           onMouseDown={event => event.stopPropagation()}
           style={{ position: 'absolute', top: 8, right: 10, zIndex: 5, width: 'min(320px, calc(100% - 20px))', maxHeight: 'calc(100% - 16px)', overflowY: 'auto', boxSizing: 'border-box', padding: 13, border: '1px solid #334155', borderRadius: 10, background: '#0b1220', boxShadow: '0 14px 34px #000b', display: 'flex', flexDirection: 'column', gap: 11 }}
         >
           <label style={settingLabelStyle}>Model
-            <select value={model} onChange={event => { setModel(event.target.value); saveSetting('model', event.target.value) }} aria-label="Kodcu modeli" style={settingSelectStyle}>
+            <select value={model} onChange={event => { setModel(event.target.value); saveSetting('model', event.target.value) }} aria-label={`${agent.name} modeli`} style={settingSelectStyle}>
               <ModelOptions />
             </select>
           </label>
           <div>
             <label style={settingLabelStyle}>Efor</label>
             <EffortPicker
-              variant="form" value={effort} model={model} tileType="roomsession" accent="#5eead4"
+              variant="form" value={effort} model={model} tileType={agent.tileType} accent="#5eead4"
               onChange={value => { setEffort(value); saveSetting('effort', value) }}
               style={{ padding: '4px 7px', gap: 6, width: '100%', boxSizing: 'border-box' }}
             />
           </div>
           <label style={settingLabelStyle}>İzin modu
-            <select value={permissionMode} onChange={event => { setPermissionMode(event.target.value); saveSetting('permissionMode', event.target.value) }} aria-label="Kodcu izin modu" style={settingSelectStyle}>
+            <select value={permissionMode} onChange={event => { setPermissionMode(event.target.value); saveSetting('permissionMode', event.target.value) }} aria-label={`${agent.name} izin modu`} style={settingSelectStyle}>
               <option value="bypassPermissions">Bypass</option>
               <option value="acceptEdits">Accept edits</option>
               <option value="ask">Ask</option>
               <option value="plan">Plan</option>
             </select>
           </label>
-          <SkillsToggle value={skills} onChange={value => { setSkills(value); saveSetting('skills', value) }} accent="#5eead4" style={{ alignSelf: 'flex-start', padding: '4px 9px', fontSize: 12 }} />
+          {agent.files && <SkillsToggle value={skills} onChange={value => { setSkills(value); saveSetting('skills', value) }} accent="#5eead4" style={{ alignSelf: 'flex-start', padding: '4px 9px', fontSize: 12 }} />}
           <button type="button" onClick={clearChat} disabled={streaming} title="Sohbeti temizle" style={{ border: '1px solid #334155', borderRadius: 6, padding: '7px 9px', color: confirmClear ? '#fecaca' : '#94a3b8', background: confirmClear ? '#7f1d1d' : '#111827', font: `12px ${FONT}`, cursor: streaming ? 'not-allowed' : 'pointer', textAlign: 'left' }}>
             {confirmClear ? 'Sohbeti temizlemeyi onayla' : 'Sohbeti temizle'}
+          </button>
+        </div>
+      )}
+      {agent.graph && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', borderBottom: '1px solid #1e293b', background: '#0f172a' }}>
+          <span title={rebuildLog} style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: rebuildLog.startsWith('Hata') ? '#fca5a5' : '#94a3b8', font: `200 12px ${MONO}` }}>
+            {rebuilding || rebuildLog ? rebuildLog : graph?.exists ? `graf: ${graph.nodeCount} düğüm${graph.builtAt ? ` · ${new Date(graph.builtAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}` : ''}` : 'graf yok — Güncelle ile kur'}
+          </span>
+          <button type="button" onClick={rebuild} disabled={rebuilding || streaming} title="Odanın metinlerinden bilgi grafını yeniden oluştur" style={{ height: 28, padding: '0 11px', border: '1px solid #2dd4bf66', borderRadius: 6, color: '#99f6e4', background: '#0f766e33', font: `800 12px ${FONT}`, cursor: rebuilding || streaming ? 'default' : 'pointer', opacity: rebuilding || streaming ? 0.55 : 1, whiteSpace: 'nowrap' }}>
+            {rebuilding ? 'Kuruluyor…' : '⟳ Güncelle'}
           </button>
         </div>
       )}
       <div ref={scrollRef} style={{ flex: 1, overflowY: 'auto', padding: '18px 18px 10px', display: 'flex', flexDirection: 'column', gap: 10 }}>
         {loaded && !visible.length && (
           <Bubble side="left">
-            Merhaba, ben <b style={{ fontWeight: 800, color: '#a7f3d0' }}>Kodcu</b>. Bu odanın proje klasöründe kod yazarım —
-            ne geliştirelim? Bu odanın proje klasöründe çalışırım.
+            Merhaba, ben <b style={{ fontWeight: 800, color: '#a7f3d0' }}>{agent.name}</b>. {agent.greeting}
           </Bubble>
         )}
         {!loaded && <span style={{ color: '#64748b', font: `200 13px ${FONT}` }}>Geçmiş yükleniyor…</span>}
-        {visible.map(m => <ChatLine key={m.id} m={m} />)}
+        {visible.map(m => <ChatLine key={m.id} m={m} onExport={agent.graph ? exportMessage : null} />)}
         {streaming && (thinking || !lastIsAi) && !perms.length && !questions.length && !plans.length && (
-          <span style={{ color: '#5eead4', font: `200 13px ${FONT}`, letterSpacing: '0.02em' }}>Kodcu çalışıyor…</span>
+          <span style={{ color: '#5eead4', font: `200 13px ${FONT}`, letterSpacing: '0.02em' }}>{agent.name} çalışıyor…</span>
         )}
         {perms.map(p => (
           <Card key={p.toolUseId} title={`İzin isteği · ${p.toolName || 'araç'}`} tone="#fbbf24">
@@ -415,7 +492,7 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
           </Card>
         ))}
         {questions.map(q => (
-          <QuestionCard key={q.toolUseId} req={q} onAnswer={(reason) => {
+          <QuestionCard key={q.toolUseId} req={q} agentName={agent.name} onAnswer={(reason) => {
             setQuestions(x => x.filter(y => y.toolUseId !== q.toolUseId))
             postDecision({ toolUseId: q.toolUseId, decision: 'deny', reason })
           }} />
@@ -442,12 +519,14 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
             ))}
           </div>
         )}
+        {agent.files && <>
         <button type="button" onClick={() => fileInputRef.current?.click()} title="Dosya ekle" aria-label="Dosya ekle" disabled={streaming} style={attachButtonStyle}>📎</button>
         <button type="button" onClick={() => directoryInputRef.current?.click()} title="Klasör ekle" aria-label="Klasör ekle" disabled={streaming} style={attachButtonStyle}>📁</button>
+        </>}
         <textarea
-          ref={inputRef} rows={1} value={draft} disabled={streaming}
+          ref={inputRef} rows={1} value={draft} disabled={streaming || rebuilding}
           onChange={onDraftChange} onKeyDown={onKeyDown} onPaste={onPaste}
-          placeholder={streaming ? 'Kodcu çalışıyor…' : 'Mesaj yaz…  @ klasör seç'} aria-label="Kodcu'ya mesaj yaz"
+          placeholder={streaming ? `${agent.name} çalışıyor…` : agent.files ? 'Mesaj yaz…  @ klasör seç' : 'Oda hakkında soru sor…'} aria-label={`${agent.name} ajanına mesaj yaz`}
           style={{ flex: 1, minWidth: 0, minHeight: 42, maxHeight: 110, padding: '11px 13px', resize: 'vertical', color: '#f1f5f9', background: '#111827', border: '1px solid #334155', borderRadius: 8, outline: 'none', font: `200 14px ${FONT}`, lineHeight: 1.4 }}
         />
         {streaming ? (
@@ -488,9 +567,9 @@ function Bubble({ side, children, html }) {
   return <div style={style}>{children}</div>
 }
 
-function ChatLine({ m }) {
+function ChatLine({ m, onExport }) {
   if (m.role === 'user') return <Bubble side="right">{m.content}</Bubble>
-  if (m.role === 'ai') return <AiChatLine content={m.content || ''} />
+  if (m.role === 'ai') return <AiChatLine content={m.content || ''} onExport={onExport} />
   if (m.role === 'tool_call') {
     return (
       <div title={m.content} style={{ alignSelf: 'flex-start', maxWidth: '86%', display: 'flex', gap: 8, alignItems: 'baseline', color: '#64748b', font: `200 12px ${MONO}`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -505,8 +584,9 @@ function ChatLine({ m }) {
   return null
 }
 
-function AiChatLine({ content }) {
+function AiChatLine({ content, onExport }) {
   const [copied, setCopied] = useState(false)
+  const [exported, setExported] = useState(false)
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(content)
@@ -520,6 +600,7 @@ function AiChatLine({ content }) {
   return (
     <div style={{ alignSelf: 'flex-start', maxWidth: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
       <Bubble side="left" html={marked(content)} />
+      <div style={{ display: 'flex', gap: 5 }}>
       <button type="button" onClick={copy} title={copied ? 'Kopyalandı' : 'Metni kopyala'} aria-label={copied ? 'Metin kopyalandı' : 'Mesaj metnini kopyala'} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 26, padding: 0, border: '1px solid #26364c', borderRadius: 6, color: copied ? '#5eead4' : '#94a3b8', background: '#111827', cursor: 'pointer' }}>
         {copied ? <span aria-hidden="true" style={{ font: `12px ${FONT}` }}>✓</span> : (
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -528,6 +609,12 @@ function AiChatLine({ content }) {
           </svg>
         )}
       </button>
+      {onExport && (
+        <button type="button" disabled={exported} onClick={() => onExport(content).then(ok => setExported(ok)).catch(() => {})} title={exported ? 'Grafa kaydedildi' : 'Oda grafına kaydet (sonraki Güncelle\'de grafa girer)'} aria-label={exported ? 'Mesaj grafa kaydedildi' : 'Mesajı oda grafına kaydet'} style={{ height: 26, padding: '0 8px', border: '1px solid #26364c', borderRadius: 6, color: exported ? '#5eead4' : '#94a3b8', background: '#111827', font: `12px ${FONT}`, cursor: exported ? 'default' : 'pointer' }}>
+          {exported ? '✓ kaydedildi' : '💾'}
+        </button>
+      )}
+      </div>
     </div>
   )
 }
@@ -553,13 +640,13 @@ function Btn({ tone, ghost, onClick, disabled, children }) {
 }
 
 // AskUserQuestion — tile'daki QuestionPrompt ile aynı yanıt biçimi (deny + reason).
-function QuestionCard({ req, onAnswer }) {
+function QuestionCard({ req, agentName, onAnswer }) {
   const qs = Array.isArray(req.questions) ? req.questions : []
   const [sel, setSel] = useState(() => qs.map(() => []))
   const toggle = (qi, label, multi) => setSel(prev => prev.map((l, i) => i !== qi ? l : multi ? (l.includes(label) ? l.filter(x => x !== label) : [...l, label]) : [label]))
   const ready = qs.length > 0 && sel.every(s => s.length > 0)
   return (
-    <Card title="Kodcu soruyor" tone="#60a5fa">
+    <Card title={`${agentName} soruyor`} tone="#60a5fa">
       {qs.map((q, qi) => (
         <div key={qi} style={{ marginBottom: 10 }}>
           <div style={{ color: '#dbeafe', font: `200 14px ${FONT}`, marginBottom: 6 }}>{q.question}{q.multiSelect ? ' (birden çok)' : ''}</div>
