@@ -17,6 +17,7 @@ const tmpQ = new THREE.Quaternion()
 const tmpPlayer = new THREE.Vector3()
 const tmpSummonTarget = new THREE.Vector3()
 const tmpSummonDirection = new THREE.Vector3()
+const tmpPresence = new THREE.Vector3()
 
 export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role = 'kurulumcu', chatKind = 'installer', standX = null, floorAnchor = false }) {
   // ROOMENV ilk sütunu 4 duvar birimi genişliğinde → varsayılan duruş sütunun merkezi.
@@ -69,6 +70,7 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
     return () => {
       character.dispose()
       characterRef.current = null
+      if (chatKind === 'kodcu') useStore.getState().clearAgentPresence(`kodcu:${id}`)
     }
   }, [id, seatX, role, name, chatKind])
 
@@ -196,6 +198,11 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
         -(tmpPlayer.z - character.root.position.z),
       )
       character.root.rotation.y = dampAngle(character.root.rotation.y, desiredYaw, 8, Math.min(delta, 0.1))
+    }
+    if (chatKind === 'kodcu') {
+      root.updateMatrixWorld(true)
+      character.root.getWorldPosition(tmpPresence)
+      useStore.getState().setAgentPresence(`kodcu:${id}`, [tmpPresence.x, 0, tmpPresence.z], root.rotation.y + character.root.rotation.y)
     }
     // Fare kilitliyken nişangâh ajanın üstündeyse Crosshair el simgesine döner (yalnız değişince yaz).
     let aimed = false

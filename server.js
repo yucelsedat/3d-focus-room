@@ -5710,8 +5710,19 @@ app.get('/api/roomenv/:mediaId', async (req, res) => {
 function roomEnvProjectPayload(roomId) {
   const dir = roomProjectDir(roomId)
   let packageJson = null, settings = {}
+  let companions = []
   try { packageJson = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) } catch {}
   try { settings = JSON.parse(fs.readFileSync(path.join(dir, '.claude', 'settings.json'), 'utf8')) } catch {}
+  try {
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, '.focus-room', 'companions.json'), 'utf8'))
+    if (Array.isArray(saved)) companions = saved.filter(agent => (
+      agent && typeof agent === 'object' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(agent.profile)
+        && /^\d+$/.test(String(agent.roomEnvId)) && /^\d+$/.test(String(agent.kodcuId))
+    )).map(agent => ({
+      profile: agent.profile, roomEnvId: String(agent.roomEnvId), kodcuId: String(agent.kodcuId),
+      side: Array.isArray(agent.side) && agent.side.length === 2 && agent.side.every(Number.isFinite) ? agent.side : null,
+    }))
+  } catch {}
   const env = RoomEnv.readEnv(dir)
   return {
     roomId, hasPackageJson: !!packageJson,
@@ -5719,10 +5730,50 @@ function roomEnvProjectPayload(roomId) {
       dependencies: packageJson.dependencies || {}, devDependencies: packageJson.devDependencies || {},
       optionalDependencies: packageJson.optionalDependencies || {}, peerDependencies: packageJson.peerDependencies || {},
     } : {},
-    claudeMd: env.claudeMd, rules: env.rules, agents: env.agents,
+    claudeMd: env.claudeMd, rules: env.rules, agents: env.agents, companions,
     hooksJson: JSON.stringify(settings?.hooks || {}, null, 2),
   }
 }
+
+app.put('/api/roomenv/:mediaId/companions', async (req, res) => {
+  const media = await findRoomEnvMedia(req.params.mediaId)
+  if (!media) return res.status(404).json({ error: "Agent Setups tile'ı bulunamadı" })
+  const companions = req.body?.companions
+  if (!Array.isArray(companions) || companions.length > 40 || companions.some(agent => (
+    !agent || typeof agent !== 'object' || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(agent.profile)
+      || !/^\d+$/.test(String(agent.roomEnvId)) || !/^\d+$/.test(String(agent.kodcuId))
+      || (agent.side != null && (!Array.isArray(agent.side) || agent.side.length !== 2 || !agent.side.every(Number.isFinite)))
+  ))) {
+    return res.status(400).json({ error: 'Ajan listesi geçersiz' })
+  }
+  for (const roomEnvId of new Set(companions.map(agent => String(agent.roomEnvId)))) {
+    const env = await prisma.media.findUnique({ where: { id: BigInt(roomEnvId) }, select: { type: true, roomId: true } })
+    if (env?.type !== 'roomenv' || env.roomId !== media.roomId) {
+      return res.status(400).json({ error: 'Agent Setups aynı odada bulunamadı' })
+    }
+  }
+  for (const kodcuId of new Set(companions.map(agent => String(agent.kodcuId)))) {
+    const kodcu = await prisma.media.findUnique({ where: { id: BigInt(kodcuId) }, select: { type: true, roomId: true } })
+    if (kodcu?.type !== 'roomsession' || kodcu.roomId !== media.roomId) {
+      return res.status(400).json({ error: 'Kodcu aynı odada bulunamadı' })
+    }
+  }
+  const dir = path.join(roomProjectDir(media.roomId), '.focus-room')
+  const filepath = path.join(dir, 'companions.json')
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+    const temporary = `${filepath}.tmp-${process.pid}`
+    const saved = [...new Map(companions.map(agent => [`${agent.roomEnvId}:${agent.profile}`, {
+      profile: agent.profile, roomEnvId: String(agent.roomEnvId), kodcuId: String(agent.kodcuId),
+      side: Array.isArray(agent.side) ? agent.side : null,
+    }])).values()]
+    fs.writeFileSync(temporary, `${JSON.stringify(saved, null, 2)}\n`)
+    fs.renameSync(temporary, filepath)
+    res.json({ companions: saved })
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
 
 app.put('/api/roomenv/:mediaId', async (req, res) => {
   const media = await findRoomEnvMedia(req.params.mediaId)

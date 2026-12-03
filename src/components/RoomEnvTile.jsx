@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { MD_PX_PER_UNIT } from '../utils/markdownRender'
+import { useStore } from '../store/useStore'
+import AgentProfileArrival from '../agentfloor/AgentProfileArrival'
 
 const C = { bg: '#0c0f0f', panel: '#111716', border: '#26312e', text: '#e7efe9', muted: '#91a39d', faint: '#60716b', accent: '#5eead4', warn: '#fbbf24' }
 const FONT = "'DM Sans', system-ui, sans-serif"
@@ -24,7 +26,7 @@ function Column({ title, file, children }) {
   </section>
 }
 
-function FileCollection({ kind, files, onChange }) {
+function FileCollection({ kind, files, onChange, onSummon }) {
   const [selected, setSelected] = useState(0)
   const currentIndex = Math.min(selected, files.length - 1)
   const current = files[currentIndex]
@@ -45,6 +47,7 @@ function FileCollection({ kind, files, onChange }) {
       <button onClick={add} style={{ ...button(), padding: '6px 8px' }}>+ Dosya</button>
     </div>
     {current ? <>
+      {onSummon && <button type="button" onClick={() => onSummon(current.name)} style={{ ...button(true), alignSelf: 'flex-start' }}>Bu ajanı çağır</button>}
       <div style={{ display: 'flex', gap: 6 }}>
         <input value={current.name} onChange={e => update({ name: e.target.value })} aria-label="Dosya adı" style={{ ...field, minWidth: 0 }} />
         <button onClick={remove} title="Dosyayı sil" style={{ ...button(), color: C.warn }}>Sil</button>
@@ -87,13 +90,43 @@ function DependencyEditor({ value, onChange }) {
 }
 
 export default function RoomEnvTile({ id, width, height }) {
+  const worldMedia = useStore(state => state.worldMedia)
   const w = parseFloat(width), h = parseFloat(height)
   const pxWidth = Math.round(w * MD_PX_PER_UNIT), pxHeight = Math.round(h * MD_PX_PER_UNIT)
   const [data, setData] = useState(null)
   const [draft, setDraft] = useState(null)
+  const [companions, setCompanions] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+
+  const summonProfile = async (profile) => {
+    // /api/media yalnızca aktif odanın kayıtlarını döndürür; serializeMedia
+    // roomId alanını özellikle atlar. Dolayısıyla listedeki Kodcu aynı odadadır.
+    const kodcu = worldMedia.find(media => media.type === 'roomsession')
+    if (!kodcu) {
+      setError('Bu odada Kodcu agent tile’ı bulunamadı.')
+      return
+    }
+    if (companions.some(agent => agent.profile === profile && String(agent.roomEnvId) === String(id))) {
+      setNotice(`${profile} ajanı zaten Kodcu’ya eşlik ediyor`)
+      return
+    }
+    const presence = useStore.getState().agentPresence[`kodcu:${kodcu.id}`]
+    const side = presence ? [Math.cos(presence.yaw), -Math.sin(presence.yaw)] : [1, 0]
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const response = await fetch(`/api/roomenv/${id}/companions`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ companions: [...companions, { roomEnvId: String(id), kodcuId: String(kodcu.id), profile, side }] }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Ajan çağrılamadı')
+      setCompanions(result.companions || [])
+      setNotice(`${profile} ajanı çağrıldı`)
+    } catch (err) { setError(err.message) }
+    finally { setBusy(false) }
+  }
 
   const load = useCallback(async () => {
     setBusy(true); setError(''); setNotice('')
@@ -102,6 +135,7 @@ export default function RoomEnvTile({ id, width, height }) {
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'Proje dosyaları yüklenemedi')
       setData(result)
+      setCompanions(Array.isArray(result.companions) ? result.companions : [])
       setDraft({ packageJson: result.packageJson || {}, claudeMd: result.claudeMd || '', rules: result.rules || [], hooks: result.hooksJson || '{}', agents: result.agents || [] })
     } catch (err) { setError(err.message) }
     finally { setBusy(false) }
@@ -145,9 +179,10 @@ export default function RoomEnvTile({ id, width, height }) {
           <Column title="Kurallar" file=".claude/rules/*.md"><FileCollection kind="kural" files={draft.rules} onChange={value => set('rules', value)} />{saveButton(AREA.rules, draft.rules)}</Column>
           <Column title="Hooks" file=".claude/settings.json → hooks"><textarea value={draft.hooks} onChange={e => set('hooks', e.target.value)} spellCheck={false} style={{ ...textArea, borderColor: hooksInvalid ? C.warn : C.border }} />{hooksInvalid && <span style={{ color: C.warn, fontSize: 12 }}>Hooks alanı geçerli bir JSON nesnesi olmalı.</span>}{saveButton(AREA.hooks, draft.hooks)}</Column>
           <Column title="Bağımlılıklar" file="package.json"><DependencyEditor value={draft.packageJson} onChange={value => set('packageJson', value)} />{saveButton('dependencies', draft.packageJson)}</Column>
-          <Column title="Ajan profilleri" file=".claude/agents/*.md"><FileCollection kind="ajan" files={draft.agents} onChange={value => set('agents', value)} />{saveButton(AREA.agents, draft.agents)}</Column>
+          <Column title="Ajan profilleri" file=".claude/agents/*.md"><FileCollection kind="ajan" files={draft.agents} onChange={value => set('agents', value)} onSummon={summonProfile} />{saveButton(AREA.agents, draft.agents)}</Column>
         </main>}
       </div>
     </Html>
+    <AgentProfileArrival tileWidth={width} roomEnvId={id} roomId={data?.roomId} companions={companions} />
   </mesh>
 }

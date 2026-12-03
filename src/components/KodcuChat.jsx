@@ -444,7 +444,7 @@ function Bubble({ side, children, html }) {
 
 function ChatLine({ m }) {
   if (m.role === 'user') return <Bubble side="right">{m.content}</Bubble>
-  if (m.role === 'ai') return <Bubble side="left" html={marked(m.content || '')} />
+  if (m.role === 'ai') return <AiChatLine content={m.content || ''} />
   if (m.role === 'tool_call') {
     return (
       <div title={m.content} style={{ alignSelf: 'flex-start', maxWidth: '86%', display: 'flex', gap: 8, alignItems: 'baseline', color: '#64748b', font: `200 12px ${MONO}`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -457,6 +457,33 @@ function ChatLine({ m }) {
     return <div style={{ alignSelf: 'stretch', padding: '9px 12px', borderRadius: 8, background: '#2a0f12', border: '1px solid #7f1d1d', color: '#fca5a5', font: `200 13px ${FONT}` }}>{m.content}</div>
   }
   return null
+}
+
+function AiChatLine({ content }) {
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(content)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1600)
+    } catch {
+      setCopied(false)
+    }
+  }
+
+  return (
+    <div style={{ alignSelf: 'flex-start', maxWidth: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+      <Bubble side="left" html={marked(content)} />
+      <button type="button" onClick={copy} title={copied ? 'Kopyalandı' : 'Metni kopyala'} aria-label={copied ? 'Metin kopyalandı' : 'Mesaj metnini kopyala'} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 26, padding: 0, border: '1px solid #26364c', borderRadius: 6, color: copied ? '#5eead4' : '#94a3b8', background: '#111827', cursor: 'pointer' }}>
+        {copied ? <span aria-hidden="true" style={{ font: `12px ${FONT}` }}>✓</span> : (
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="5" y="5" width="9" height="10" rx="1.5" />
+            <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v7A1.5 1.5 0 0 0 3.5 12H5" />
+          </svg>
+        )}
+      </button>
+    </div>
+  )
 }
 
 function Card({ title, tone, children }) {

@@ -44,6 +44,7 @@ export const useStore = create((set) => ({
   agentChatOpen: false,
   agentChatMinimized: false,
   agentSummonRequest: null, // { key, token } — küçültülmüş Kodcu penceresinden agent çağırma
+  agentPresence: {}, // sahnedeki Kodcu konumu (yalnızca diğer ajanların yanına yürümek için)
   agentWorldPositions: readAgentWorldPositions(), // Kodcu'nun son çağrıldığı konum; yenilemede de korunur
   aimedAgent: null, // fare kilitliyken nişangâhın üstünde olduğu ajan ('tür:tile') → Crosshair el simgesi
   roomSessionSync: null,      // { id, source: 'tile'|'modal', token } — modal/tile aynı oturumun geçmişini tazelesin
@@ -98,6 +99,17 @@ export const useStore = create((set) => ({
     return chatState(exists ? chats : [...chats, { key, name, kind, targetId, minimized: false }])
   }),
   summonAgent: (key) => set({ agentSummonRequest: { key, token: Date.now() + Math.random() } }),
+  setAgentPresence: (key, position, yaw) => set((state) => {
+    const previous = state.agentPresence[key]
+    if (previous && previous.position.every((value, i) => Math.abs(value - position[i]) < 0.12) && Math.abs(previous.yaw - yaw) < 0.08) return state
+    return { agentPresence: { ...state.agentPresence, [key]: { position, yaw } } }
+  }),
+  clearAgentPresence: (key) => set((state) => {
+    if (!state.agentPresence[key]) return state
+    const agentPresence = { ...state.agentPresence }
+    delete agentPresence[key]
+    return { agentPresence }
+  }),
   setAgentWorldPosition: (key, position) => set((state) => {
     const agentWorldPositions = { ...state.agentWorldPositions, [key]: position }
     try { localStorage.setItem(AGENT_POSITIONS_KEY, JSON.stringify(agentWorldPositions)) } catch {}

@@ -1,12 +1,12 @@
-# Graph Report - focus-room-main  (2026-12-02)
+# Graph Report - focus-room-main  (2026-12-03)
 
 ## Corpus Check
-- 202 files · ~318,555 words
+- 205 files · ~320,918 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 1851 nodes · 3604 edges · 45 communities detected
-- Extraction: 72% EXTRACTED · 28% INFERRED · 0% AMBIGUOUS · INFERRED: 1020 edges (avg confidence: 0.8)
+- 1863 nodes · 3628 edges · 46 communities detected
+- Extraction: 72% EXTRACTED · 28% INFERRED · 0% AMBIGUOUS · INFERRED: 1024 edges (avg confidence: 0.8)
 - Token cost: 0 input · 0 output
 
 ## Community Hubs (Navigation)
@@ -41,13 +41,11 @@
 - [[_COMMUNITY_Community 28|Community 28]]
 - [[_COMMUNITY_Community 29|Community 29]]
 - [[_COMMUNITY_Community 30|Community 30]]
-- [[_COMMUNITY_Community 32|Community 32]]
+- [[_COMMUNITY_Community 31|Community 31]]
 - [[_COMMUNITY_Community 33|Community 33]]
-- [[_COMMUNITY_Community 51|Community 51]]
-- [[_COMMUNITY_Community 54|Community 54]]
-- [[_COMMUNITY_Community 80|Community 80]]
-- [[_COMMUNITY_Community 81|Community 81]]
-- [[_COMMUNITY_Community 82|Community 82]]
+- [[_COMMUNITY_Community 34|Community 34]]
+- [[_COMMUNITY_Community 52|Community 52]]
+- [[_COMMUNITY_Community 55|Community 55]]
 - [[_COMMUNITY_Community 83|Community 83]]
 - [[_COMMUNITY_Community 84|Community 84]]
 - [[_COMMUNITY_Community 85|Community 85]]
@@ -55,13 +53,16 @@
 - [[_COMMUNITY_Community 87|Community 87]]
 - [[_COMMUNITY_Community 88|Community 88]]
 - [[_COMMUNITY_Community 89|Community 89]]
+- [[_COMMUNITY_Community 90|Community 90]]
+- [[_COMMUNITY_Community 91|Community 91]]
+- [[_COMMUNITY_Community 92|Community 92]]
 
 ## God Nodes (most connected - your core abstractions)
-1. `join()` - 140 edges
-2. `test()` - 74 edges
+1. `join()` - 141 edges
+2. `test()` - 76 edges
 3. `replace()` - 72 edges
 4. `test()` - 56 edges
-5. `parse()` - 51 edges
+5. `parse()` - 52 edges
 6. `call()` - 49 edges
 7. `PersistentSession` - 24 edges
 8. `main()` - 19 edges
@@ -93,115 +94,115 @@
 
 ### Community 0 - "Community 0"
 Cohesion: 0.02
-Nodes (136): allJs(), nodeEval(), provisionBenchEnv(), isHarnessPlan(), parseMarkdown(), askCount(), buildChangePlanPrompt(), classifyChangeScale() (+128 more)
+Nodes (161): allJs(), provisionBenchEnv(), formatBytes(), PdfCard(), criteriaMarkdown(), evaluatorPrompt(), generatorPrompt(), harnessGoal() (+153 more)
 
 ### Community 1 - "Community 1"
 Cohesion: 0.02
-Nodes (116): ArrowLayer(), checkBashCommand(), isHeadingBlock(), splitAt(), CanvasMesh(), buildInstaItem(), buildPasteItems(), copyImageToClipboard() (+108 more)
+Nodes (153): Clean env (leaked CLAUDE* vars removed), Long sessions cost via context growth (~366K avg), Copying VS Code would make the tile pricier, VS Code efficiency is not token price (same CLI, price, 1h cache), Cost breakdown V - T = 0.0091 (cache write 53%, output 35%, cache read 11%), Deterministic quality check (bench.mjs --check-only), Dynamic system prompt sections, Effort high (VS Code) vs medium (tile): +25% output (+145 more)
 
 ### Community 2 - "Community 2"
-Cohesion: 0.02
-Nodes (126): Alternating runs (V, T, L, V, T, ...), Clean env (leaked CLAUDE* vars removed), Long sessions cost via context growth (~366K avg), Copying VS Code would make the tile pricier, VS Code efficiency is not token price (same CLI, price, 1h cache), Cost breakdown V - T = 0.0091 (cache write 53%, output 35%, cache read 11%), Deterministic quality check (bench.mjs --check-only), Dynamic system prompt sections (+118 more)
+Cohesion: 0.03
+Nodes (115): ArrowLayer(), checkBashCommand(), nodeEval(), isHeadingBlock(), splitAt(), CanvasMesh(), buildInstaItem(), buildPasteItems() (+107 more)
 
 ### Community 3 - "Community 3"
 Cohesion: 0.03
-Nodes (68): badge(), Character, Courier, demoTimeline(), playDemo(), say(), tool(), buildDesks() (+60 more)
+Nodes (64): badge(), Character, Courier, demoTimeline(), playDemo(), say(), tool(), buildDesks() (+56 more)
 
 ### Community 4 - "Community 4"
-Cohesion: 0.04
-Nodes (78): a4MaxH(), cardShell(), NoteCard(), NoteCardNarrow(), mdTileWidth(), measureMdCols(), parseMd(), MonthGrid() (+70 more)
+Cohesion: 0.03
+Nodes (87): a4MaxH(), measureTextItemH(), parseInstaTitle(), cardShell(), InstaCard(), LinkCard(), NoteCard(), NoteCardNarrow() (+79 more)
 
 ### Community 5 - "Community 5"
-Cohesion: 0.04
-Nodes (69): CalendarPage(), CalendarScreen(), CategoryManager(), setRawMarkdown(), FavoriteCard(), headingOf(), pageKeyOf(), previewOf() (+61 more)
+Cohesion: 0.03
+Nodes (78): render(), CalendarPage(), CalendarScreen(), CategoryManager(), FavoriteCard(), headingOf(), pageKeyOf(), previewOf() (+70 more)
 
 ### Community 6 - "Community 6"
-Cohesion: 0.05
-Nodes (49): criteriaMarkdown(), evaluatorPrompt(), generatorPrompt(), harnessGoal(), lastJsonBlock(), machineLine(), normalizeCriteria(), normalizeHarnessPlan() (+41 more)
+Cohesion: 0.03
+Nodes (53): BookCover(), bayLeft(), Bookshelf(), contentHeight(), measure(), previewSlot(), rowTop(), ShelfBook() (+45 more)
 
 ### Community 7 - "Community 7"
-Cohesion: 0.03
-Nodes (52): BookCover(), bayLeft(), Bookshelf(), contentHeight(), measure(), previewSlot(), rowTop(), ShelfBook() (+44 more)
+Cohesion: 0.04
+Nodes (53): duplicateAttachmentFile(), attachmentNames(), withCopiedFiles(), blockRanges(), blocksFromMarkdown(), counted(), finish(), isSeparator() (+45 more)
 
 ### Community 8 - "Community 8"
 Cohesion: 0.05
-Nodes (53): blockRanges(), blocksFromMarkdown(), counted(), finish(), isSeparator(), joinBlocks(), lex(), noteBlockToTexts() (+45 more)
+Nodes (29): emit(), frameDelayMs(), getGifFrames(), planGif(), pump(), status(), killOrphanSessionsIn(), emit() (+21 more)
 
 ### Community 9 - "Community 9"
-Cohesion: 0.05
-Nodes (48): deleteAttachmentFile(), duplicateAttachmentFile(), attachmentNames(), blocksText(), clearClipboard(), deleteBlockFiles(), deleteContentFiles(), putOnClipboard() (+40 more)
+Cohesion: 0.07
+Nodes (58): call(), clearHabits(), createBoardNote(), createCategory(), createHabit(), createNote(), createNotebook(), deleteBoardNote() (+50 more)
 
 ### Community 10 - "Community 10"
-Cohesion: 0.09
-Nodes (43): chat3 task (3 short chat turns), api(), checkChange(), checkChat3(), checkTeamTodo(), checkTodoApi(), checkTodoApiPlus(), cleanBenchProjectDir() (+35 more)
+Cohesion: 0.05
+Nodes (30): deleteAttachmentFile(), blocksText(), clearClipboard(), deleteBlockFiles(), deleteContentFiles(), putOnClipboard(), replaceClipboard(), subscribe() (+22 more)
 
 ### Community 11 - "Community 11"
-Cohesion: 0.08
-Nodes (50): call(), clearHabits(), createBoardNote(), createCategory(), createHabit(), createNote(), createNotebook(), deleteBoardNote() (+42 more)
+Cohesion: 0.07
+Nodes (35): AgentCrew(), doorPoints(), DoorPlane(), doorWorldPos(), base(), clip(), crewReducer(), describeTool() (+27 more)
 
 ### Community 12 - "Community 12"
-Cohesion: 0.05
-Nodes (29): useClipboardBlocks(), DocText(), LiveDocText(), pointAt(), RawDocText(), signature(), UnitInput(), wrapperStyle() (+21 more)
+Cohesion: 0.1
+Nodes (35): Alternating runs (V, T, L, V, T, ...), Invalid round 3 (API error, rerun as r3b, marked invalid), chat3 task (3 short chat turns), api(), checkChange(), checkChat3(), checkTeamTodo(), checkTodoApi() (+27 more)
 
 ### Community 13 - "Community 13"
-Cohesion: 0.08
-Nodes (32): AgentCrew(), doorPoints(), DoorPlane(), doorWorldPos(), base(), clip(), crewReducer(), describeTool() (+24 more)
-
-### Community 14 - "Community 14"
-Cohesion: 0.09
-Nodes (15): emit(), killOrphanSessionsIn(), emit(), buildSpawnEnv(), contextUsageOf(), logTurnUsage(), mainAssistantUsage(), PersistentSession (+7 more)
-
-### Community 15 - "Community 15"
-Cohesion: 0.09
-Nodes (25): /api/library/attachments, attachmentUrl(), chooseFile(), clipboardHasImage(), cropAttachmentImage(), fileAttachment(), imageAttachment(), imageSize() (+17 more)
-
-### Community 16 - "Community 16"
 Cohesion: 0.06
 Nodes (37): all-books: Home = Seyir Defteri Library, Drawing Mode (pen/eraser/select), Pano corkboard tab (/pano), Responsive shelf bays (2D grid), RN to Web Component Mapping, Routes: / library, /worlds, /notebook?id=, Seyir Defteri mobile app (Expo/RN source), Per-phase verification: lint, build, isolated DB smoke (+29 more)
 
-### Community 17 - "Community 17"
+### Community 14 - "Community 14"
+Cohesion: 0.09
+Nodes (25): LiveDocText(), pointAt(), RawDocText(), signature(), UnitInput(), wrapperStyle(), writeSelection(), childLists() (+17 more)
+
+### Community 15 - "Community 15"
+Cohesion: 0.09
+Nodes (23): /api/library/attachments, attachmentUrl(), chooseFile(), clipboardHasImage(), cropAttachmentImage(), fileAttachment(), imageAttachment(), imageSize() (+15 more)
+
+### Community 16 - "Community 16"
 Cohesion: 0.1
 Nodes (22): BottomBar(), Column(), initialValue(), pad(), TimeMenu(), DocumentBar(), Pushpin(), button() (+14 more)
 
-### Community 18 - "Community 18"
+### Community 17 - "Community 17"
 Cohesion: 0.06
-Nodes (8): parseDefterTile(), DefterTileMesh(), parseDefter(), relTime(), SessionMesh(), SkillChatMesh(), TextureErrorBoundary, YoutubeMesh()
+Nodes (8): parseDefterTile(), DefterTileMesh(), MediaOverlay(), parseDefter(), relTime(), SessionMesh(), TextureErrorBoundary, YoutubeMesh()
+
+### Community 18 - "Community 18"
+Cohesion: 0.14
+Nodes (20): addWorktree(), commitAll(), diffSince(), dropMediaWorktrees(), ensureRepo(), git(), gitAvailable(), head() (+12 more)
 
 ### Community 19 - "Community 19"
-Cohesion: 0.09
-Nodes (24): findChrome(), freePort(), playwrightMcpServer(), serveStatic(), startApp(), waitHttp(), MultiAgentTile(), agentEffortOf() (+16 more)
+Cohesion: 0.11
+Nodes (22): activeIntervals(), collectVscode(), dur(), jsonlFiles(), k(), oneShotDelta(), print(), readTranscript() (+14 more)
 
 ### Community 20 - "Community 20"
-Cohesion: 0.08
-Nodes (32): Asama 1 baseline (3 scenarios), multiagent TTL deferred, roomsession-crud -42%/-47% quota, BASELINE — Faz 1 Ground Truth (optimizasyon öncesi), processedTotal Metriği (input+cacheWrite+cacheRead+output), --bare Erteleme Gerekçesi: OAuth kurulumu keychain okuyamaz, FAZ 2 — Cache-Prefix Sabitleme, Cache TTL Env (FORCE_PROMPT_CACHING_5M / ENABLE_PROMPT_CACHING_1H) (+24 more)
-
-### Community 21 - "Community 21"
-Cohesion: 0.12
-Nodes (20): activeIntervals(), collectVscode(), dur(), jsonlFiles(), k(), print(), readTranscript(), slug() (+12 more)
-
-### Community 22 - "Community 22"
 Cohesion: 0.09
 Nodes (15): EditModal(), cached(), damp(), dampAngle(), shade(), Spring, fitStickyText(), getMeasurer() (+7 more)
 
-### Community 23 - "Community 23"
+### Community 21 - "Community 21"
+Cohesion: 0.12
+Nodes (20): askCount(), buildChangePlanPrompt(), classifyChangeScale(), directRoundSpec(), empty(), ensureBase(), fmDescription(), lastRound() (+12 more)
+
+### Community 22 - "Community 22"
 Cohesion: 0.1
 Nodes (8): fmtUsage(), HarnessPanel(), Btn(), btnStyle(), fmtUsage(), MultiAgentBody(), MultiAgentControls(), ToolTags()
 
-### Community 24 - "Community 24"
-Cohesion: 0.14
-Nodes (12): render(), frameDelayMs(), getGifFrames(), planGif(), pump(), status(), ensureSessionOr429(), createTimer() (+4 more)
+### Community 23 - "Community 23"
+Cohesion: 0.27
+Nodes (13): near(), call(), changed(), check(), envKey(), fakeBaseRun(), main(), ok() (+5 more)
 
-### Community 25 - "Community 25"
+### Community 24 - "Community 24"
 Cohesion: 0.22
 Nodes (3): ContextCard(), hashIndex(), WorldSelect()
 
-### Community 26 - "Community 26"
+### Community 25 - "Community 25"
 Cohesion: 0.33
 Nodes (6): insideFence(), lineEnd(), lineStart(), markdownEnter(), toggleLines(), toggleTask()
 
-### Community 27 - "Community 27"
+### Community 26 - "Community 26"
 Cohesion: 0.22
 Nodes (6): flatten(), normal_from(), Aydınlatmayı böl, tonu koru; ortalama parlaklık = target. Işık, görüntü cells=(s, Doygunluğu azalt, ortalama rengi hedefe taşı (dokudaki değişim korunur), Parlaklığı yükseklik sayıp Sobel ile OpenGL normal haritası (y yukarı), tint_to()
+
+### Community 27 - "Community 27"
+Cohesion: 0.31
+Nodes (6): MultiAgentTile(), button(), DependencyEditor(), FileCollection(), RoomEnvTile(), useMultiAgent()
 
 ### Community 28 - "Community 28"
 Cohesion: 0.43
@@ -212,62 +213,66 @@ Cohesion: 0.29
 Nodes (1): SceneErrorBoundary
 
 ### Community 30 - "Community 30"
+Cohesion: 0.29
+Nodes (2): fmtQuota(), QuotaLine()
+
+### Community 31 - "Community 31"
 Cohesion: 0.4
 Nodes (2): BoardGrid(), measure()
 
-### Community 32 - "Community 32"
+### Community 33 - "Community 33"
 Cohesion: 0.53
 Nodes (6): Focus Room Application, Hero Image - Isometric Room Layers, React JavaScript Library, React Logo SVG, Vite Logo SVG, Vite Build Tool
 
-### Community 33 - "Community 33"
+### Community 34 - "Community 34"
 Cohesion: 0.5
 Nodes (2): decodeRole(), downscale()
 
-### Community 51 - "Community 51"
+### Community 52 - "Community 52"
 Cohesion: 1.0
 Nodes (2): modelLabel(), normalizeModel()
 
-### Community 54 - "Community 54"
+### Community 55 - "Community 55"
 Cohesion: 1.0
 Nodes (2): blockAtPoint(), rowRects()
 
-### Community 80 - "Community 80"
+### Community 83 - "Community 83"
 Cohesion: 1.0
 Nodes (1): Multer Dosya Adı Sanitizasyonu (path traversal düzeltmesi)
 
-### Community 81 - "Community 81"
+### Community 84 - "Community 84"
 Cohesion: 1.0
 Nodes (1): Eşikli Regresyon-Guard Önerisi (bench --assert)
 
-### Community 82 - "Community 82"
+### Community 85 - "Community 85"
 Cohesion: 1.0
 Nodes (1): Rationale: Shelf* table prefix avoids collision with Category/Notebook
 
-### Community 83 - "Community 83"
+### Community 86 - "Community 86"
 Cohesion: 1.0
 Nodes (1): Rationale: snake_case API fields mirror mobile types
 
-### Community 84 - "Community 84"
+### Community 87 - "Community 87"
 Cohesion: 1.0
 Nodes (1): Rationale: library server code in module, not server.js monolith
 
-### Community 85 - "Community 85"
+### Community 88 - "Community 88"
 Cohesion: 1.0
 Nodes (1): Date-based ref (YYYYMMDD) for agenda
 
-### Community 86 - "Community 86"
+### Community 89 - "Community 89"
 Cohesion: 1.0
 Nodes (1): Rationale: embed library screen, do not copy
 
-### Community 87 - "Community 87"
+### Community 90 - "Community 90"
 Cohesion: 1.0
 Nodes (1): Rationale: canvas item is reference only; server unchanged
 
-### Community 88 - "Community 88"
+### Community 91 - "Community 91"
 Cohesion: 1.0
 Nodes (1): heldNotebook state
 
-### Community 89 - "Community 89"
+### Community 92 - "Community 92"
 Cohesion: 1.0
 Nodes (1): Decision: B with no held notebook shows warning only
 
@@ -276,48 +281,50 @@ Nodes (1): Decision: B with no held notebook shows warning only
   These have ≤1 connection - possible missing edges or undocumented components.
 - **Thin community `Community 29`** (7 nodes): `App()`, `SceneErrorBoundary`, `.componentDidCatch()`, `.constructor()`, `.getDerivedStateFromError()`, `.render()`, `App.jsx`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Community 30`** (6 nodes): `BoardGrid()`, `clamp()`, `measure()`, `slotLeft()`, `slotTop()`, `BoardGrid.jsx`
+- **Thin community `Community 30`** (7 nodes): `contextUsageOf()`, `contextWindowOf()`, `fmtQuota()`, `fmtTokens()`, `QuotaLine()`, `QuotaLine.jsx`, `quotaFormat.js`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Community 33`** (5 nodes): `decodeRole()`, `downscale()`, `encodeRole()`, `frameName()`, `gifFramesWorker.js`
+- **Thin community `Community 31`** (6 nodes): `BoardGrid()`, `clamp()`, `measure()`, `slotLeft()`, `slotTop()`, `BoardGrid.jsx`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Community 51`** (3 nodes): `modelLabel()`, `normalizeModel()`, `models.js`
+- **Thin community `Community 34`** (5 nodes): `decodeRole()`, `downscale()`, `encodeRole()`, `frameName()`, `gifFramesWorker.js`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Community 54`** (3 nodes): `blockAtPoint()`, `rowRects()`, `geometry.js`
+- **Thin community `Community 52`** (3 nodes): `modelLabel()`, `normalizeModel()`, `models.js`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Community 80`** (1 nodes): `Multer Dosya Adı Sanitizasyonu (path traversal düzeltmesi)`
+- **Thin community `Community 55`** (3 nodes): `blockAtPoint()`, `rowRects()`, `geometry.js`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Community 81`** (1 nodes): `Eşikli Regresyon-Guard Önerisi (bench --assert)`
+- **Thin community `Community 83`** (1 nodes): `Multer Dosya Adı Sanitizasyonu (path traversal düzeltmesi)`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Community 82`** (1 nodes): `Rationale: Shelf* table prefix avoids collision with Category/Notebook`
+- **Thin community `Community 84`** (1 nodes): `Eşikli Regresyon-Guard Önerisi (bench --assert)`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Community 83`** (1 nodes): `Rationale: snake_case API fields mirror mobile types`
+- **Thin community `Community 85`** (1 nodes): `Rationale: Shelf* table prefix avoids collision with Category/Notebook`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Community 84`** (1 nodes): `Rationale: library server code in module, not server.js monolith`
+- **Thin community `Community 86`** (1 nodes): `Rationale: snake_case API fields mirror mobile types`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Community 85`** (1 nodes): `Date-based ref (YYYYMMDD) for agenda`
+- **Thin community `Community 87`** (1 nodes): `Rationale: library server code in module, not server.js monolith`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Community 86`** (1 nodes): `Rationale: embed library screen, do not copy`
+- **Thin community `Community 88`** (1 nodes): `Date-based ref (YYYYMMDD) for agenda`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Community 87`** (1 nodes): `Rationale: canvas item is reference only; server unchanged`
+- **Thin community `Community 89`** (1 nodes): `Rationale: embed library screen, do not copy`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Community 88`** (1 nodes): `heldNotebook state`
+- **Thin community `Community 90`** (1 nodes): `Rationale: canvas item is reference only; server unchanged`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Community 89`** (1 nodes): `Decision: B with no held notebook shows warning only`
+- **Thin community `Community 91`** (1 nodes): `heldNotebook state`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Community 92`** (1 nodes): `Decision: B with no held notebook shows warning only`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `join()` connect `Community 0` to `Community 1`, `Community 2`, `Community 3`, `Community 4`, `Community 5`, `Community 6`, `Community 7`, `Community 8`, `Community 9`, `Community 10`, `Community 12`, `Community 13`, `Community 14`, `Community 17`, `Community 19`, `Community 21`, `Community 22`, `Community 23`, `Community 24`, `Community 26`?**
-  _High betweenness centrality (0.229) - this node is a cross-community bridge._
-- **Why does `replace()` connect `Community 8` to `Community 0`, `Community 1`, `Community 2`, `Community 3`, `Community 4`, `Community 5`, `Community 6`, `Community 9`, `Community 10`, `Community 12`, `Community 13`, `Community 15`, `Community 18`, `Community 19`, `Community 21`, `Community 22`?**
-  _High betweenness centrality (0.078) - this node is a cross-community bridge._
-- **Why does `test()` connect `Community 1` to `Community 0`, `Community 2`, `Community 3`, `Community 4`, `Community 6`, `Community 8`, `Community 10`, `Community 14`, `Community 15`, `Community 19`, `Community 21`, `Community 28`?**
-  _High betweenness centrality (0.073) - this node is a cross-community bridge._
-- **Are the 139 inferred relationships involving `join()` (e.g. with `unlinkUploads()` and `copyUpload()`) actually correct?**
-  _`join()` has 139 INFERRED edges - model-reasoned connections that need verification._
-- **Are the 73 inferred relationships involving `test()` (e.g. with `checkBashCommand()` and `stickyContent()`) actually correct?**
-  _`test()` has 73 INFERRED edges - model-reasoned connections that need verification._
+- **Why does `join()` connect `Community 0` to `Community 1`, `Community 2`, `Community 3`, `Community 4`, `Community 5`, `Community 6`, `Community 7`, `Community 8`, `Community 10`, `Community 11`, `Community 12`, `Community 14`, `Community 16`, `Community 18`, `Community 19`, `Community 20`, `Community 21`, `Community 22`, `Community 23`, `Community 25`, `Community 27`?**
+  _High betweenness centrality (0.199) - this node is a cross-community bridge._
+- **Why does `replace()` connect `Community 0` to `Community 2`, `Community 3`, `Community 4`, `Community 5`, `Community 7`, `Community 10`, `Community 11`, `Community 12`, `Community 14`, `Community 15`, `Community 17`, `Community 19`, `Community 20`, `Community 21`, `Community 30`?**
+  _High betweenness centrality (0.088) - this node is a cross-community bridge._
+- **Why does `test()` connect `Community 2` to `Community 0`, `Community 1`, `Community 3`, `Community 4`, `Community 5`, `Community 7`, `Community 8`, `Community 12`, `Community 15`, `Community 17`, `Community 18`, `Community 19`, `Community 21`, `Community 23`, `Community 28`?**
+  _High betweenness centrality (0.071) - this node is a cross-community bridge._
+- **Are the 140 inferred relationships involving `join()` (e.g. with `unlinkUploads()` and `copyUpload()`) actually correct?**
+  _`join()` has 140 INFERRED edges - model-reasoned connections that need verification._
+- **Are the 75 inferred relationships involving `test()` (e.g. with `checkBashCommand()` and `stickyContent()`) actually correct?**
+  _`test()` has 75 INFERRED edges - model-reasoned connections that need verification._
 - **Are the 68 inferred relationships involving `replace()` (e.g. with `diskName()` and `stickyContent()`) actually correct?**
   _`replace()` has 68 INFERRED edges - model-reasoned connections that need verification._
 - **Are the 54 inferred relationships involving `test()` (e.g. with `checkBashCommand()` and `stickyContent()`) actually correct?**
