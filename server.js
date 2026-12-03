@@ -2717,7 +2717,7 @@ class PersistentSession {
     }
     if (ev.type === 'assistant' && !ev.parent_tool_use_id && !ev.isSidechain) {
       for (const block of ev.message?.content || []) {
-        if (block?.type === 'tool_use' && block.name === 'Task' && typeof block.input?.subagent_type === 'string') {
+        if (block?.type === 'tool_use' && ['Task', 'Agent'].includes(block.name) && typeof block.input?.subagent_type === 'string') {
           this._subagentTasks.set(block.id, block.input.subagent_type)
         }
       }

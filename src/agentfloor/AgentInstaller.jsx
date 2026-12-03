@@ -58,7 +58,7 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
   useEffect(() => {
     const root = rootRef.current
     if (!root) return
-    const character = new Character({ id: `${chatKind}-${id}`, role, name, kind: 'worker' })
+    const character = new Character({ id: `${chatKind}-${id}`, role, name, kind: 'worker', portableCoding: chatKind === 'kodcu' })
     const seat = {
       x: seatX,
       z: 2.6,
@@ -159,8 +159,6 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
         character.setSeat({ x: tmpSummonTarget.x, z: tmpSummonTarget.z, yaw: character.root.rotation.y, standing: true }, true)
       }
     }
-    character.update(Math.min(delta, 0.1), state.clock.elapsedTime, false)
-
     const st = useStore.getState()
     const summon = st.agentSummonRequest
     if (chatKind === 'kodcu' && summon?.key === aimKey && summon.token !== lastSummonTokenRef.current) {
@@ -189,16 +187,19 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
       st.consumeAgentSummon(aimKey, summon.token)
     }
 
-    // Ajan her mesafede oyuncunun konumuna dönük kalır.
-    root.updateMatrixWorld(true)
-    if (character.mode !== 'walking' && character.mode !== 'leaving') {
-      tmpPlayer.copy(state.camera.position)
-      root.worldToLocal(tmpPlayer)
+    state.camera.getWorldPosition(tmpPlayer)
+    root.worldToLocal(tmpPlayer)
+    const dt = Math.min(delta, 0.1)
+    if (chatKind === 'kodcu') {
+      character.setCodingActivity(st.agentBubbleStatus[aimKey])
+      character.update(dt, state.clock.elapsedTime, false, tmpPlayer)
+    } else {
+      character.update(dt, state.clock.elapsedTime, false)
       const desiredYaw = Math.atan2(
         -(tmpPlayer.x - character.root.position.x),
         -(tmpPlayer.z - character.root.position.z),
       )
-      character.root.rotation.y = dampAngle(character.root.rotation.y, desiredYaw, 8, Math.min(delta, 0.1))
+      character.root.rotation.y = dampAngle(character.root.rotation.y, desiredYaw, 8, dt)
     }
     if (chatKind === 'kodcu') {
       root.updateMatrixWorld(true)

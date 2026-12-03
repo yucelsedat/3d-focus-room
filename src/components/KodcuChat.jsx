@@ -127,7 +127,10 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
       const pid = `plan-${ev.toolUseId}`
       setMessages(m => m.some(x => x.id === pid) ? m : [...m, { id: pid, role: 'ai', content: `📋 **Plan**\n\n${ev.plan || ''}` }])
     }
-    if (ev.type === 'system' && ev.subtype === 'thinking_tokens') { setThinking(true); setStatus(statusKey, 'Düşünüyor') }
+    if (ev.type === 'system' && ev.subtype === 'thinking_tokens') {
+      setThinking(true)
+      if (!ev.parent_tool_use_id) setStatus(statusKey, 'Düşünüyor')
+    }
 
     if (ev.type === 'delta' && ev.text) {
       setThinking(false)
@@ -144,14 +147,17 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
     }
 
     if (ev.type === 'assistant') {
+      const blocks = ev.message?.content ?? []
+      const tools = blocks.filter(block => block.type === 'tool_use')
+      const tool = tools.at(-1)
+      const activity = ['Edit', 'Write', 'MultiEdit', 'Bash'].includes(tool?.name) ? 'Kodluyor' : 'Düşünüyor'
       if (ev.parent_tool_use_id && activeSubagentsRef.current.has(ev.parent_tool_use_id)) {
         const profile = activeSubagentsRef.current.get(ev.parent_tool_use_id)
-        const subTools = (ev.message?.content || []).filter(block => block.type === 'tool_use')
-        const subTool = subTools.at(-1)
-        if (subTool) setStatus(`profile:${mediaId}:${profile}`, ['Edit', 'Write', 'MultiEdit', 'Bash'].includes(subTool.name) ? 'Kodluyor' : 'Düşünüyor')
+        setStatus(`profile:${mediaId}:${profile}`, activity)
+      } else if (!ev.parent_tool_use_id && !ev.isSidechain) {
+        setStatus(statusKey, activity)
       }
       const msgId = ev.message?.id
-      const blocks = ev.message?.content ?? []
       const textBlock = blocks.find(b => b.type === 'text' && b.text)
       if (blocks.some(b => b.type === 'thinking') && !textBlock) setThinking(true)
       if (textBlock) {
@@ -166,12 +172,10 @@ export function KodcuChat({ mediaId, active, onBusyChange, settingsOpen = false,
           setMessages(m => m.map(x => x.id === eid ? { ...x, content: textBlock.text } : x))
         }
       }
-      for (const b of blocks.filter(b => b.type === 'tool_use')) {
-        if (b.name === 'Task' && typeof b.input?.subagent_type === 'string') {
+      for (const b of tools) {
+        if (!ev.parent_tool_use_id && !ev.isSidechain && ['Task', 'Agent'].includes(b.name) && typeof b.input?.subagent_type === 'string') {
           activeSubagentsRef.current.set(b.id, b.input.subagent_type)
           setStatus(`profile:${mediaId}:${b.input.subagent_type}`, 'Düşünüyor')
-        } else if (!ev.parent_tool_use_id) {
-          setStatus(statusKey, ['Edit', 'Write', 'MultiEdit', 'Bash'].includes(b.name) ? 'Kodluyor' : 'Düşünüyor')
         }
         const tid = `stream-tc-${b.id}`
         const cmd = b.input?.command || b.input?.description || b.input?.file_path || b.name

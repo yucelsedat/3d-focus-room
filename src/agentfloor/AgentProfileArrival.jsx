@@ -50,6 +50,8 @@ export default function AgentProfileArrival({ tileWidth, roomEnvId, companions =
     root.rotation.set(0, Math.atan2(normal.x, normal.z), 0)
     root.scale.setScalar(SCALE)
     root.updateMatrixWorld(true)
+    camera.getWorldPosition(localPlayer)
+    root.worldToLocal(localPlayer)
 
     const missingSide = companions.filter(agent => !Array.isArray(agent.side) || agent.side.length !== 2 || !agent.side.every(Number.isFinite))
     if (missingSide.length && !sideMigrationRef.current) {
@@ -84,22 +86,20 @@ export default function AgentProfileArrival({ tileWidth, roomEnvId, companions =
       target.copy(kodcuPoint).addScaledVector(right, 1.15 + index * 0.9)
       target.y = 0
       root.worldToLocal(target)
-      camera.getWorldPosition(localPlayer)
-      root.worldToLocal(localPlayer)
       const seat = {
         x: target.x,
         z: target.z,
-        yaw: Math.atan2(-(localPlayer.x - target.x), -(localPlayer.z - target.z)),
+        yaw: 0,
         standing: true,
       }
 
       if (!entry) {
-        const character = new Character({ id: `profile-${roomEnvId}-${id}`, role: id, name: id, kind: 'worker' })
+        const character = new Character({ id: `profile-${roomEnvId}-${id}`, role: id, name: id, kind: 'worker', portableCoding: true })
         root.add(character.root)
         const start = [(parseFloat(tileWidth) * 0.4) / SCALE, 2.6]
         character.arrive([start, [seat.x, seat.z]], seat)
         character.speed = 3.4
-        entry = { character, side: [right.x, right.z] }
+        entry = { character, side: [right.x, right.z], statusKey: `profile:${agent.kodcuId}:${id}` }
         arrivalsRef.current.set(id, entry)
         setArrivals(items => items.some(item => item.name === id) ? items : [...items, { name: id, kodcuId: String(agent.kodcuId) }])
       } else {
@@ -115,8 +115,10 @@ export default function AgentProfileArrival({ tileWidth, roomEnvId, companions =
       }
     }
 
-    for (const [id, { character }] of arrivalsRef.current) {
-      character.update(Math.min(delta, 0.1), state.clock.elapsedTime, false)
+    const statuses = useStore.getState().agentBubbleStatus
+    for (const [id, { character, statusKey }] of arrivalsRef.current) {
+      character.setCodingActivity(statuses[statusKey])
+      character.update(Math.min(delta, 0.1), state.clock.elapsedTime, false, localPlayer)
       const tag = tagsRef.current[id]
       if (tag) tag.position.set(character.root.position.x, 2.45, character.root.position.z)
     }

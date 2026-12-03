@@ -10,6 +10,7 @@ import { looksFor, shirtFor, STATUS_COLORS } from './palette'
 const SEAT_H = 0.5
 const STAND_H = 0.78
 const WALK_SPEED = 1.7
+const CODING_STATUS = new Map([['Kodluyor', 'working'], ['Düşünüyor', 'thinking']])
 
 // ── Rozetler: paylaşılan canvas dokuları ─────────────────────────────────────
 const badgeCache = new Map()
@@ -48,6 +49,32 @@ function badge(kind) {
 }
 
 const ringGeo = new THREE.RingGeometry(0.42, 0.56, 32)
+
+function buildLaptop() {
+  const kit = new Kit()
+  kit.add(G.rbox(0.38, 0.032, 0.3, 0.009), '#505d73')
+  for (let row = 0; row < 4; row++) {
+    for (let key = 0; key < 9; key++) {
+      kit.add(G.box(0.028, 0.007, 0.023), '#151d2b', (key - 4) * 0.037, 0.019, -0.095 + row * 0.034)
+    }
+  }
+  kit.add(G.box(0.1, 0.004, 0.064), '#303b4e', 0, 0.017, 0.099)
+
+  const lid = new Kit()
+  lid.add(G.rbox(0.38, 0.24, 0.022, 0.009), '#505d73', 0, 0.12, 0)
+  lid.add(G.box(0.347, 0.202, 0.003), '#142239', 0, 0.124, 0.012)
+  for (let line = 0; line < 5; line++) {
+    lid.add(G.box(0.12 + (line % 3) * 0.039, 0.009, 0.003), line % 2 ? '#81bcff' : '#65e6ba', -0.05, 0.192 - line * 0.028, 0.014)
+  }
+  lid.add(G.box(0.048, 0.028, 0.003), '#a0afc5', 0, 0.12, -0.012)
+  const screen = lid.build()
+  screen.position.set(0, 0.01, -0.137)
+  screen.rotation.x = -0.32
+  const laptop = kit.build()
+  laptop.add(screen)
+  laptop.visible = false
+  return laptop
+}
 
 export class Character {
   constructor(agent) {
@@ -118,6 +145,10 @@ export class Character {
         k.add(G.sphere(0.07, 10, 8), skin, 0, -0.33, 0)
       })
       this.torso.add(arm)
+    }
+    if (agent.portableCoding) {
+      this.laptop = buildLaptop()
+      this.torso.add(this.laptop)
     }
     // Denetçinin elinde pano (clipboard): sağ kola bağlı.
     if (agent.kind === 'verifier') {
@@ -231,6 +262,10 @@ export class Character {
     if (gesture) this.gestureUntil = this.lookUntil
   }
 
+  setCodingActivity(label) {
+    this.setStatus(CODING_STATUS.get(label) ?? 'idle')
+  }
+
   setStatus(status) {
     if (status === this.status) return
     const prev = this.status
@@ -238,7 +273,8 @@ export class Character {
     this.statusMat.color.set(STATUS_COLORS[status] || STATUS_COLORS.idle)
     if (status === 'done' && prev !== 'done') this.hop.velocity = 5.5
     if (status === 'error' && prev !== 'error') this.shake = 1
-    const kind = ['waiting', 'error', 'done', 'thinking'].includes(status) ? status : null
+    const showBadge = status === 'thinking' ? !this.laptop : ['waiting', 'error', 'done'].includes(status)
+    const kind = showBadge ? status : null
     if (kind !== this.badgeKind) {
       this.badgeKind = kind
       if (kind) {
@@ -258,7 +294,7 @@ export class Character {
   isGone() { return this.mode === 'gone' }
 
   // ── Kare ──────────────────────────────────────────────────────────────────
-  update(dt, t, reduced) {
+  update(dt, t, reduced, faceTarget) {
     if (this.mode === 'gone') return
     const now = performance.now() / 1000
     const standingSeat = !!this.seat?.standing
@@ -306,8 +342,11 @@ export class Character {
 
     let yawTarget = null
     if (this.mode === 'seated' && this.seat) yawTarget = this.seat.yaw
-    if (this.lookTarget && now < this.lookUntil && this.mode === 'seated') {
-      yawTarget = Math.atan2(-(this.lookTarget.x - this.root.position.x), -(this.lookTarget.z - this.root.position.z))
+    const target = faceTarget || (now < this.lookUntil ? this.lookTarget : null)
+    if (target && this.mode === 'seated') {
+      const dx = target.x - this.root.position.x
+      const dz = target.z - this.root.position.z
+      yawTarget = Math.hypot(dx, dz) > 0.001 ? Math.atan2(-dx, -dz) : this.root.rotation.y
     }
     if (yawTarget !== null) this.root.rotation.y = dampAngle(this.root.rotation.y, yawTarget, 6, dt)
 
@@ -321,6 +360,7 @@ export class Character {
     const atPost = this.mode === 'seated'
     const working = st === 'working' && atPost
     const thinking = st === 'thinking' && atPost
+    const holdingLaptop = !!this.laptop && (working || thinking)
     const waiting = st === 'waiting'
     const idle = (st === 'idle' || st === 'done') && atPost
     const talking = now < this.gestureUntil
@@ -336,7 +376,11 @@ export class Character {
 
     let lx = 0, rx = 0, lz = 0, rz = 0
     if (moving) { lx = -swing * 0.8; rx = swing * 0.8 }
-    else if (working && standingSeat) {
+    else if (holdingLaptop) {
+      lx = 1.1; lz = 0.2
+      rx = working ? 1.49 + Math.sin(t * 26 + this.phase) * 0.16 * k : 0.94
+      rz = working ? -0.65 + Math.sin(t * 4 + this.phase) * 0.13 * k : -0.26
+    } else if (working && standingSeat) {
       // Ayakta çalışan (denetçi): panoya not alır.
       rx = 1.1; rz = -0.2; lx = 0.9 + Math.sin(t * 14 + this.phase) * 0.1 * k; lz = 0.3
     } else if (working) {
@@ -353,6 +397,16 @@ export class Character {
     this.armR.rotation.x = damp(this.armR.rotation.x, rx, 12, dt)
     this.armL.rotation.z = damp(this.armL.rotation.z, lz, 12, dt)
     this.armR.rotation.z = damp(this.armR.rotation.z, rz, 12, dt)
+    if (this.laptop) {
+      this.laptop.visible = holdingLaptop
+      if (holdingLaptop) {
+        this.laptop.position.set(0, -0.33, 0).applyQuaternion(this.armL.quaternion)
+        this.laptop.position.add(this.armL.position)
+        this.laptop.position.x += 0.115
+        this.laptop.position.y += 0.054
+        this.laptop.position.z -= 0.052
+      }
+    }
 
     const breathe = Math.sin(t * 1.6 + this.phase) * 0.012 * k
     const lean = working && !standingSeat ? 0.16 : idle && !standingSeat ? -0.14 : thinking ? 0.04 : 0
@@ -361,8 +415,9 @@ export class Character {
 
     let hx = 0, hz = 0, hy = 0
     if (working) hx = -0.1 + Math.sin(t * 3.1 + this.phase) * 0.03 * k
-    if (thinking) { hz = 0.22; hx = 0.18; hy = Math.sin(t * 0.8 + this.phase) * 0.25 * k }
-    if (idle) hy = Math.sin(t * 0.35 + this.phase) * 0.35 * k
+    if (holdingLaptop) hx -= 0.16
+    else if (thinking) { hz = 0.22; hx = 0.18; hy = Math.sin(t * 0.8 + this.phase) * 0.25 * k }
+    if (idle && !faceTarget) hy = Math.sin(t * 0.35 + this.phase) * 0.35 * k
     if (this.shake > 0) {
       hy += Math.sin(this.shake * 30) * 0.35 * this.shake
       this.shake = Math.max(0, this.shake - dt * 1.4)
