@@ -529,11 +529,13 @@ app.delete('/api/rooms/:id', async (req, res) => {
   if (cascade) {
     const allIds = await collectDescendants(id);
     const allMediaIds = [];
+    const allTerminalMedia = [];
     const libIds = [];
     for (const roomId of allIds) {
       const mediaItems = await prisma.media.findMany({ where: { roomId } });
       for (const m of mediaItems) {
         allMediaIds.push(m.id);
+        if (m.type === 'roomsession') allTerminalMedia.push({ id: m.id, roomId });
         libIds.push(...libIdsIn(m.content));
         if (m.url && m.url.startsWith('/uploads/')) {
           const fp = path.join(__dirname, 'public', m.url);
@@ -541,6 +543,7 @@ app.delete('/api/rooms/:id', async (req, res) => {
         }
       }
     }
+    await Promise.all(allTerminalMedia.map(item => stopTerminalsForMedia(item.id, item.roomId)))
     stopRoomBackgroundWork(allMediaIds);
     await prisma.room.deleteMany({ where: { id: { in: allIds } } });
     await cleanupSyncGroups();   // silinen odalardaki senkron üyeler → tek kalan grupları çöz
@@ -559,6 +562,7 @@ app.delete('/api/rooms/:id', async (req, res) => {
     }
   }
 
+  await Promise.all(mediaItems.filter(m => m.type === 'roomsession').map(m => stopTerminalsForMedia(m.id, id)))
   stopRoomBackgroundWork(mediaItems.map(m => m.id));
   // onDelete: Cascade removes media/doors/floor automatically
   await prisma.room.delete({ where: { id } });
@@ -1695,6 +1699,7 @@ app.delete('/api/media/:id', async (req, res) => {
   }
 
   if (item.type === 'session') removeSessionRecall(String(id));   // öksüz recall checkpoint'i bırakma
+  if (item.type === 'roomsession') await stopTerminalsForMedia(id, item.roomId)
 
   // Loop'lu tile silinirken çalışan runner'ı durdur ve havuz oturumlarını kapat —
   // yoksa runner recall yazmaya (ve harcamaya) devam eder, havuzda ölü kayıt sızar.
@@ -3172,15 +3177,144 @@ function terminalMapFor(mediaId) {
   if (!terminals) roomTerminals.set(key, terminals = new Map())
   return terminals
 }
+const terminalStorageDir = (roomId) => path.join(roomProjectDir(roomId), '.focus-room', 'terminals')
+const terminalSocketPath = (id) => path.join(os.tmpdir(), `focus-room-pty-${id}.sock`)
+const terminalMetadataPath = (roomId, id) => path.join(terminalStorageDir(roomId), `${id}.json`)
+function writeTerminalMetadata(terminal) {
+  const filepath = terminalMetadataPath(terminal.roomId, terminal.id)
+  fs.mkdirSync(path.dirname(filepath), { recursive: true })
+  const temporary = `${filepath}.tmp-${process.pid}`
+  fs.writeFileSync(temporary, JSON.stringify({
+    id: terminal.id, mediaId: String(terminal.mediaId), roomId: terminal.roomId,
+    name: terminal.name, cwd: terminal.cwd, createdAt: terminal.createdAt,
+    history: terminal.history, brokerPid: terminal.brokerPid || null,
+  }))
+  fs.renameSync(temporary, filepath)
+}
+function appendTerminalOutput(terminal, text) {
+  terminal.output = (terminal.output + text).slice(-250_000)
+  for (const client of terminal.clients) client.write(`data: ${JSON.stringify({ type: 'output', text })}\n\n`)
+}
+function connectTerminalBroker(terminal, timeoutMs = 2000) {
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection(terminalSocketPath(terminal.id))
+    socket.setEncoding('utf8')
+    let buffer = ''
+    let receivedState = false
+    let settled = false
+    const timer = setTimeout(() => socket.destroy(new Error('Terminal broker yanıt vermedi')), timeoutMs)
+    const fail = (error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      reject(error)
+    }
+    socket.on('connect', () => { terminal.broker = socket })
+    socket.on('data', chunk => {
+      buffer += chunk
+      let newline
+      while ((newline = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, newline)
+        buffer = buffer.slice(newline + 1)
+        let frame
+        try { frame = JSON.parse(line) } catch { continue }
+        if (frame.type === 'state') {
+          receivedState = true
+          terminal.running = !!frame.running
+          terminal.exitCode = frame.exitCode ?? null
+          terminal.output = String(frame.output || '').slice(-250_000)
+          if (!settled) { settled = true; clearTimeout(timer); resolve(terminal) }
+        } else if (frame.type === 'output') {
+          appendTerminalOutput(terminal, String(frame.text || ''))
+        } else if (frame.type === 'exit') {
+          terminal.running = false
+          terminal.exitCode = frame.code ?? null
+          for (const client of terminal.clients) client.write(`data: ${JSON.stringify({ type: 'exit', code: terminal.exitCode })}\n\n`)
+        } else if (frame.type === 'error') {
+          appendTerminalOutput(terminal, `\r\n${String(frame.message || 'Terminal broker hatası')}\r\n`)
+        }
+      }
+    })
+    socket.on('error', error => {
+      if (!receivedState) fail(error)
+      if (terminal.broker === socket) terminal.broker = null
+    })
+    socket.on('close', () => {
+      if (!receivedState) fail(new Error('Terminal broker bağlantısı kapandı'))
+      if (terminal.broker === socket) terminal.broker = null
+      if (!terminal.closing && terminal.running) {
+        terminal.running = false
+        for (const client of terminal.clients) client.write(`data: ${JSON.stringify({ type: 'exit', code: null })}\n\n`)
+      }
+    })
+  })
+}
+async function restoreTerminalMap(mediaId, roomId) {
+  const terminals = terminalMapFor(mediaId)
+  const dir = terminalStorageDir(roomId)
+  let entries = []
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isFile() && /^[0-9a-f-]{36}\.json$/i.test(entry.name)) } catch {}
+  const reconnect = []
+  for (const entry of entries) {
+    const id = entry.name.slice(0, -5)
+    try {
+      const saved = JSON.parse(fs.readFileSync(path.join(dir, entry.name), 'utf8'))
+      if (String(saved.mediaId) !== String(mediaId) || saved.id !== id) continue
+      let terminal = terminals.get(id)
+      if (!terminal) {
+        terminal = {
+          id, mediaId: String(mediaId), roomId, name: String(saved.name || 'Terminal'), cwd: String(saved.cwd || roomProjectDir(roomId)),
+          createdAt: String(saved.createdAt || new Date().toISOString()), history: Array.isArray(saved.history) ? saved.history.slice(-10) : [],
+          brokerPid: Number.isInteger(saved.brokerPid) ? saved.brokerPid : null,
+          running: false, exitCode: null, output: '', clients: new Set(), broker: null, closing: false,
+        }
+        terminals.set(id, terminal)
+      }
+      if (!terminal.broker && !terminal.connecting && fs.existsSync(terminalSocketPath(id))) {
+        terminal.connecting = connectTerminalBroker(terminal)
+          .catch(() => { terminal.running = false })
+          .finally(() => { terminal.connecting = null })
+        reconnect.push(terminal.connecting)
+      }
+    } catch {}
+  }
+  await Promise.all(reconnect)
+  return terminals
+}
 function serializeTerminal(terminal) {
   return { id: terminal.id, name: terminal.name, running: terminal.running, cwd: terminal.cwd, createdAt: terminal.createdAt, history: terminal.history }
 }
-function stopTerminalProcess(terminal) {
-  if (!terminal?.running || !terminal.proc.pid) return
-  try {
-    if (process.platform !== 'win32') process.kill(-terminal.proc.pid, 'SIGTERM')
-    else terminal.proc.kill('SIGTERM')
-  } catch { terminal.proc.kill('SIGTERM') }
+async function stopTerminalProcess(terminal) {
+  if (!terminal) return
+  terminal.closing = true
+  let socket = terminal.broker
+  if (!socket || socket.destroyed) {
+    try { await connectTerminalBroker(terminal, 1000); socket = terminal.broker } catch {}
+  }
+  if (socket?.writable) {
+    let disconnected = false
+    const closed = new Promise(resolve => {
+      const timer = setTimeout(resolve, 1500)
+      socket.once('close', () => { disconnected = true; clearTimeout(timer); resolve() })
+    })
+    socket.write(`${JSON.stringify({ type: 'close' })}\n`)
+    socket.end()
+    await closed
+    if (!disconnected && terminal.brokerPid) {
+      try { process.kill(-terminal.brokerPid, 'SIGTERM') } catch {}
+    }
+  }
+  try { fs.rmSync(terminalMetadataPath(terminal.roomId, terminal.id), { force: true }) } catch {}
+  try { fs.rmSync(terminalSocketPath(terminal.id), { force: true }) } catch {}
+}
+async function stopTerminalsForMedia(mediaId, roomId) {
+  const terminals = await restoreTerminalMap(mediaId, roomId)
+  for (const terminal of terminals.values()) {
+    await stopTerminalProcess(terminal)
+    for (const client of terminal.clients) client.end()
+    terminal.clients.clear()
+  }
+  roomTerminals.delete(String(mediaId))
 }
 
 // ─── Oda proje ortamı (server/roomEnv.js) ─────────────────────────────────────
@@ -3921,8 +4055,10 @@ async function getRoomSessionMedia(mediaId) {
 
 app.get('/api/roomsession/:mediaId/terminals', async (req, res) => {
   try {
-    if (!await getRoomSessionMedia(req.params.mediaId)) return res.status(404).json({ error: 'Kodcu bulunamadı' })
-    res.json({ terminals: [...terminalMapFor(req.params.mediaId).values()].map(serializeTerminal) })
+    const media = await getRoomSessionMedia(req.params.mediaId)
+    if (!media) return res.status(404).json({ error: 'Kodcu bulunamadı' })
+    const terminals = await restoreTerminalMap(req.params.mediaId, media.roomId)
+    res.json({ terminals: [...terminals.values()].map(serializeTerminal) })
   } catch (err) { res.status(400).json({ error: err.message }) }
 })
 
@@ -3930,52 +4066,62 @@ app.post('/api/roomsession/:mediaId/terminals', async (req, res) => {
   try {
     const media = await getRoomSessionMedia(req.params.mediaId)
     if (!media) return res.status(404).json({ error: 'Kodcu bulunamadı' })
-    const terminals = terminalMapFor(req.params.mediaId)
+    const terminals = await restoreTerminalMap(req.params.mediaId, media.roomId)
     if (terminals.size >= 8) return res.status(409).json({ error: 'Bu Kodcu için en fazla 8 terminal açılabilir' })
     const cwd = roomProjectDir(media.roomId)
     fs.mkdirSync(cwd, { recursive: true })
-    const proc = spawn('python3', ['-u', path.join(__dirname, 'server', 'terminalPty.py')], {
-      cwd,
-      env: buildSpawnEnv({ LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', LC_CTYPE: 'C.UTF-8', NO_COLOR: '1', FORCE_COLOR: '0', TERM: 'xterm-256color', PS1: '\\u@kodcu:\\w\\$ ' }),
-      stdio: ['pipe', 'pipe', 'pipe'],
-      detached: process.platform !== 'win32',
-    })
-    proc.stdout.setEncoding('utf8')
-    proc.stderr.setEncoding('utf8')
+    const terminalEnv = buildSpawnEnv({ LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', LC_CTYPE: 'C.UTF-8', FORCE_COLOR: '0', TERM: 'xterm-256color', PS1: '\\u@kodcu:\\w\\$ ' })
+    // Parent process'ten miras kalan NO_COLOR ile FORCE_COLOR çakışmasın.
+    delete terminalEnv.NO_COLOR
     const terminal = {
-      id: randomUUID(), name: `Terminal ${terminals.size + 1}`, cwd,
-      createdAt: new Date().toISOString(), proc, running: true, exitCode: null,
-      output: '', clients: new Set(), history: [], inputBuffer: '',
+      id: randomUUID(), mediaId: String(req.params.mediaId), roomId: media.roomId,
+      name: `Terminal ${terminals.size + 1}`, cwd, createdAt: new Date().toISOString(),
+      running: true, exitCode: null, output: '', clients: new Set(), history: [],
+      broker: null, brokerPid: null, closing: false,
     }
-    const append = (chunk) => {
-      const text = chunk.toString()
-      terminal.output = (terminal.output + text).slice(-250_000)
-      for (const client of terminal.clients) client.write(`data: ${JSON.stringify({ type: 'output', text })}\n\n`)
-    }
-    proc.stdout.on('data', append)
-    proc.stderr.on('data', append)
-    proc.on('error', error => append(`\r\nTerminal başlatılamadı: ${error.message}\r\n`))
-    proc.on('close', code => {
-      terminal.running = false
-      terminal.exitCode = code
-      for (const client of terminal.clients) {
-        client.write(`data: ${JSON.stringify({ type: 'exit', code })}\n\n`)
-        client.end()
-      }
-      terminal.clients.clear()
-    })
+    writeTerminalMetadata(terminal)
     terminals.set(terminal.id, terminal)
+    let brokerProcess = null
+    try {
+      brokerProcess = spawn('python3', ['-u', path.join(__dirname, 'server', 'terminalPty.py'), terminalSocketPath(terminal.id)], {
+        cwd, env: terminalEnv, stdio: 'ignore', detached: true,
+      })
+      brokerProcess.unref()
+      terminal.brokerPid = brokerProcess.pid
+      writeTerminalMetadata(terminal)
+      let spawnError = null
+      brokerProcess.on('error', error => { spawnError = error })
+      let connected = false
+      for (let attempt = 0; attempt < 40 && !connected; attempt++) {
+        if (spawnError) throw spawnError
+        try {
+          terminal.connecting = connectTerminalBroker(terminal)
+          await terminal.connecting
+          connected = true
+        } catch { await new Promise(resolve => setTimeout(resolve, 100)) }
+        finally { terminal.connecting = null }
+      }
+      if (!connected) throw new Error('Terminal süreci başlatılamadı')
+    } catch (error) {
+      terminals.delete(terminal.id)
+      try { fs.rmSync(terminalMetadataPath(media.roomId, terminal.id), { force: true }) } catch {}
+      if (brokerProcess?.pid) {
+        try { process.kill(-brokerProcess.pid, 'SIGTERM') } catch {}
+      }
+      throw error
+    }
     res.status(201).json(serializeTerminal(terminal))
   } catch (err) { res.status(400).json({ error: err.message }) }
 })
 
 app.get('/api/roomsession/:mediaId/terminals/:terminalId/output', async (req, res) => {
   try {
-    if (!await getRoomSessionMedia(req.params.mediaId)) return res.status(404).end()
-    const terminal = terminalMapFor(req.params.mediaId).get(req.params.terminalId)
+    const media = await getRoomSessionMedia(req.params.mediaId)
+    if (!media) return res.status(404).end()
+    const terminal = (await restoreTerminalMap(req.params.mediaId, media.roomId)).get(req.params.terminalId)
     if (!terminal) return res.status(404).end()
     setSSEHeaders(res)
-    if (terminal.output) res.write(`data: ${JSON.stringify({ type: 'output', text: terminal.output })}\n\n`)
+    if (terminal.output) res.write(`data: ${JSON.stringify({ type: 'snapshot', text: terminal.output })}\n\n`)
     if (!terminal.running) {
       res.write(`data: ${JSON.stringify({ type: 'exit', code: terminal.exitCode })}\n\n`)
       return res.end()
@@ -3988,31 +4134,32 @@ app.get('/api/roomsession/:mediaId/terminals/:terminalId/output', async (req, re
 
 app.post('/api/roomsession/:mediaId/terminals/:terminalId/input', async (req, res) => {
   try {
-    if (!await getRoomSessionMedia(req.params.mediaId)) return res.status(404).json({ error: 'Kodcu bulunamadı' })
-    const terminal = terminalMapFor(req.params.mediaId).get(req.params.terminalId)
+    const media = await getRoomSessionMedia(req.params.mediaId)
+    if (!media) return res.status(404).json({ error: 'Kodcu bulunamadı' })
+    const terminal = (await restoreTerminalMap(req.params.mediaId, media.roomId)).get(req.params.terminalId)
     if (!terminal?.running) return res.status(404).json({ error: 'Terminal çalışmıyor' })
+    if (!terminal.broker?.writable) return res.status(503).json({ error: 'Terminal bağlantısı kurulamadı' })
     if (typeof req.body?.input !== 'string' || req.body.input.length > 20_000) return res.status(400).json({ error: 'Geçersiz komut' })
     const input = req.body.input
-    if (input.includes('\x03')) terminal.inputBuffer = ''
-    const chunks = (terminal.inputBuffer + input.replace(/\x03/g, '')).split('\n')
-    terminal.inputBuffer = chunks.pop() || ''
-    for (const line of chunks) {
+    for (const line of input.replace(/\x03/g, '').split('\n')) {
       const command = line.replace(/\r$/, '').trim()
       if (command && terminal.history.at(-1) !== command) terminal.history.push(command)
     }
     terminal.history = terminal.history.slice(-10)
-    terminal.proc.stdin.write(input)
+    writeTerminalMetadata(terminal)
+    terminal.broker.write(`${JSON.stringify({ type: 'input', input })}\n`)
     res.json({ ok: true })
   } catch (err) { res.status(400).json({ error: err.message }) }
 })
 
 app.delete('/api/roomsession/:mediaId/terminals/:terminalId', async (req, res) => {
   try {
-    if (!await getRoomSessionMedia(req.params.mediaId)) return res.status(404).json({ error: 'Kodcu bulunamadı' })
-    const terminals = terminalMapFor(req.params.mediaId)
+    const media = await getRoomSessionMedia(req.params.mediaId)
+    if (!media) return res.status(404).json({ error: 'Kodcu bulunamadı' })
+    const terminals = await restoreTerminalMap(req.params.mediaId, media.roomId)
     const terminal = terminals.get(req.params.terminalId)
     if (!terminal) return res.status(404).json({ error: 'Terminal bulunamadı' })
-    stopTerminalProcess(terminal)
+    await stopTerminalProcess(terminal)
     for (const client of terminal.clients) client.end()
     terminal.clients.clear()
     terminals.delete(terminal.id)
@@ -6595,14 +6742,14 @@ app.post('/api/bluprint/message', async (req, res) => {
   })
 })
 
-// Backend kapanırken tüm ProjectView dev server'larını öldür — öksüz npm/vite süreci bırakma.
-function shutdownDevServers() {
+// Backend kapanırken ProjectView dev server'larını kapat. Terminal PTY broker'ları
+// bilerek yaşamaya devam eder: yeni backend metadata'dan onları yeniden bağlar.
+function shutdownBackendResources() {
   for (const roomId of [...roomDevServers.keys()]) stopRoomServer(roomId);
-  for (const terminals of roomTerminals.values()) for (const terminal of terminals.values()) stopTerminalProcess(terminal);
 }
-process.on('SIGINT',  () => { shutdownDevServers(); process.exit(0); });
-process.on('SIGTERM', () => { shutdownDevServers(); process.exit(0); });
-process.on('exit', shutdownDevServers);
+process.on('SIGINT',  () => { shutdownBackendResources(); process.exit(0); });
+process.on('SIGTERM', () => { shutdownBackendResources(); process.exit(0); });
+process.on('exit', shutdownBackendResources);
 
 // Odaya özgü defterler (server/library.js): referansı kalmayan silinir. Tile / oda silinince
 // hemen (releaseRoomBooks); ayrıca açılışta ve 10 dakikada bir süpürme — sunucu kapalıyken ya da

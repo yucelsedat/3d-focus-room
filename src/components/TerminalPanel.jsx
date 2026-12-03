@@ -78,6 +78,7 @@ export function TerminalPanel({ mediaId }) {
     stream.onmessage = event => {
       try {
         const payload = JSON.parse(event.data)
+        if (payload.type === 'snapshot') setOutput(cleanTerminalOutput(payload.text || '').slice(-200_000))
         if (payload.type === 'output') setOutput(current => cleanTerminalOutput(current + payload.text).slice(-200_000))
         if (payload.type === 'exit') refresh()
       } catch {}
