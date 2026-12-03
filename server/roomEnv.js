@@ -73,6 +73,39 @@ function writeAtomic(p, text) {
   fs.renameSync(tmp, p)
 }
 
+const companionsPath = dir => path.join(dir, '.focus-room', 'companions.json')
+
+function existingCompanions(dir, companions) {
+  return companions.filter(({ profile }) =>
+    fs.statSync(path.join(agentsDir(dir), `${profile}.md`), { throwIfNoEntry: false })?.isFile()
+  )
+}
+
+function writeCompanions(dir, companions) {
+  writeAtomic(companionsPath(dir), `${JSON.stringify(companions, null, 2)}\n`)
+}
+
+export function saveCompanions(dir, companions) {
+  const saved = existingCompanions(dir, companions)
+  writeCompanions(dir, saved)
+  return saved
+}
+
+export function readCompanions(dir) {
+  const saved = readJson(companionsPath(dir))
+  if (!Array.isArray(saved)) return []
+  const companions = saved.filter(agent => (
+    agent && typeof agent.profile === 'string' && AGENT_NAME_RE.test(agent.profile)
+      && /^\d+$/.test(String(agent.roomEnvId)) && /^\d+$/.test(String(agent.kodcuId))
+  )).map(agent => ({
+    profile: agent.profile, roomEnvId: String(agent.roomEnvId), kodcuId: String(agent.kodcuId),
+    side: Array.isArray(agent.side) && agent.side.length === 2 && agent.side.every(Number.isFinite) ? agent.side : null,
+  }))
+  const existing = existingCompanions(dir, companions)
+  if (existing.length !== companions.length) writeCompanions(dir, existing)
+  return existing
+}
+
 export function readMeta(dir) {
   const m = readJson(metaPath(dir))
   return m && typeof m === 'object' ? m : null

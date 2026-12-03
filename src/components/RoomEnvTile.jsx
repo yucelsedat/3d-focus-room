@@ -99,6 +99,32 @@ export default function RoomEnvTile({ id, width, height }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const hasCompanions = companions.length > 0
+
+  useEffect(() => {
+    if (busy || !hasCompanions) return
+    const controller = new AbortController()
+    let timer
+    const refresh = async () => {
+      try {
+        const response = await fetch(`/api/roomenv/${id}/companions`, { signal: controller.signal, cache: 'no-store' })
+        if (!response.ok) return
+        const result = await response.json()
+        if (!controller.signal.aborted && Array.isArray(result.companions)) {
+          setCompanions(current => JSON.stringify(current) === JSON.stringify(result.companions) ? current : result.companions)
+        }
+      } catch {
+        // A temporary connection failure should leave existing characters visible.
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(refresh, 2000)
+      }
+    }
+    timer = setTimeout(refresh, 2000)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [id, busy, hasCompanions])
 
   const summonProfile = async (profile) => {
     // /api/media yalnızca aktif odanın kayıtlarını döndürür; serializeMedia
@@ -123,6 +149,9 @@ export default function RoomEnvTile({ id, width, height }) {
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'Ajan çağrılamadı')
       setCompanions(result.companions || [])
+      if (!result.companions?.some(agent => agent.profile === profile && agent.roomEnvId === String(id))) {
+        throw new Error(`${profile} ajanının profil dosyası bulunamadı`)
+      }
       setNotice(`${profile} ajanı çağrıldı`)
     } catch (err) { setError(err.message) }
     finally { setBusy(false) }
@@ -149,6 +178,7 @@ export default function RoomEnvTile({ id, width, height }) {
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'Dosya kaydedilemedi')
       setData(result)
+      setCompanions(result.companions || [])
       const draftKey = { dependencies: 'packageJson', claudeMd: 'claudeMd', rules: 'rules', hooks: 'hooks', agents: 'agents' }[section]
       const responseKey = { dependencies: 'packageJson', claudeMd: 'claudeMd', rules: 'rules', hooks: 'hooksJson', agents: 'agents' }[section]
       setDraft(current => ({ ...current, [draftKey]: section === 'hooks' ? result[responseKey] || '{}' : result[responseKey] ?? value }))

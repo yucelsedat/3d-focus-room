@@ -6,7 +6,6 @@ import { Character } from './Character'
 import { useStore } from '../store/useStore'
 
 const SCALE = 1.45
-const UP = new THREE.Vector3(0, 1, 0)
 const point = new THREE.Vector3()
 const normal = new THREE.Vector3()
 const quaternion = new THREE.Quaternion()
@@ -38,6 +37,15 @@ export default function AgentProfileArrival({ tileWidth, roomEnvId, companions =
     const probe = probeRef.current
     const root = rootRef.current
     if (!probe || !root) return
+
+    const removed = new Set()
+    for (const [id, { character }] of arrivalsRef.current) {
+      if (desired.some(agent => agent.profile === id)) continue
+      character.dispose()
+      arrivalsRef.current.delete(id)
+      removed.add(id)
+    }
+    if (removed.size) setArrivals(items => items.filter(item => !removed.has(item.name)))
 
     probe.getWorldPosition(point)
     probe.getWorldQuaternion(quaternion)
