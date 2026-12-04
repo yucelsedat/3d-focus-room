@@ -19,6 +19,10 @@ import * as Spawn from './server/sessions/spawnProfiles.js';
 import { killOrphanSessionsIn } from './server/sessions/orphans.js';
 import { cliModel, VERIFY_MODEL, PARTIAL_STREAM_TILES } from './server/sessions/spawnProfiles.js';
 import { libIdsIn, registerLibraryRoutes, sweepRoomBooks } from './server/library.js';
+import { ensureCityTable, registerCityRoutes, syncCityRoomDisconnect, syncCityRoomParent } from './server/city.js';
+import { disconnectRoomPair } from './server/roomRelationships.js';
+import { deleteRooms } from './server/roomDeletion.js';
+import { updateCityRoomBuildingTypes, restoreCityRoomDiagrams } from './server/cityRoomMove.js';
 import * as maGit from './server/maGit.js';
 import * as RoomEnv from './server/roomEnv.js';
 import * as Rounds from './server/maRounds.js';
@@ -402,6 +406,8 @@ const roomInclude = {
   children: true,
 };
 
+registerCityRoutes(app, prisma, VISIBLE_ROOMS);
+
 app.get('/api/rooms', async (req, res) => {
   // Son aktif olan oda en başta: oda her aktifleştiğinde (activate) lastActiveAt
   // güncellenir, böylece liste bir "son kullanılan" kuyruğu gibi davranır.
@@ -472,15 +478,6 @@ app.put('/api/rooms/:id/name', async (req, res) => {
   res.json(updated);
 });
 
-async function collectDescendants(rootId) {
-  const ids = [rootId];
-  const children = await prisma.room.findMany({ where: { parentId: rootId }, select: { id: true } });
-  for (const child of children) {
-    ids.push(...await collectDescendants(child.id));
-  }
-  return ids;
-}
-
 // Bir oda silinince DB cascade'i + yüklenen medya dosyaları temizleniyor; ama
 // odanın izole disk artefaktları (graf, roomsession projesi, blueprint ve bunların
 // ~/.claude/projects altındaki JSONL geçmişleri) öksüz kalıyordu. Bu fonksiyon o
@@ -519,59 +516,38 @@ function stopRoomBackgroundWork(mediaIds) {
 }
 
 app.delete('/api/rooms/:id', async (req, res) => {
-  const { id } = req.params;
-  const cascade = req.query.cascade === 'true';
-  if (id === 'default') return res.status(400).json({ error: 'Varsayılan oda silinemez' });
+  const result = await prisma.$transaction(tx => deleteRooms(tx, req.params.id, {
+    cascade: req.query.cascade === 'true',
+    protectedIds: new Set(['default', CANVAS_PAGE_ROOM_ID]),
+  }));
+  if (result.error) return res.status(result.status).json({ error: result.error });
 
-  const room = await prisma.room.findUnique({ where: { id } });
-  if (!room) return res.status(404).json({ error: 'Oda bulunamadı' });
-
-  if (cascade) {
-    const allIds = await collectDescendants(id);
-    const allMediaIds = [];
-    const allTerminalMedia = [];
-    const libIds = [];
-    for (const roomId of allIds) {
-      const mediaItems = await prisma.media.findMany({ where: { roomId } });
-      for (const m of mediaItems) {
-        allMediaIds.push(m.id);
-        if (m.type === 'roomsession') allTerminalMedia.push({ id: m.id, roomId });
-        libIds.push(...libIdsIn(m.content));
-        if (m.url && m.url.startsWith('/uploads/')) {
-          const fp = path.join(__dirname, 'public', m.url);
-          if (fs.existsSync(fp)) fs.unlinkSync(fp);
-        }
-      }
-    }
-    await Promise.all(allTerminalMedia.map(item => stopTerminalsForMedia(item.id, item.roomId)))
-    stopRoomBackgroundWork(allMediaIds);
-    await prisma.room.deleteMany({ where: { id: { in: allIds } } });
-    await cleanupSyncGroups();   // silinen odalardaki senkron üyeler → tek kalan grupları çöz
-    for (const roomId of allIds) removeRoomDiskArtifacts(roomId);
-    if (allIds.includes(activeRoomId)) activeRoomId = 'default';
-    const releasedBooks = await releaseRoomBooks(libIds);   // silinen odaların odaya özgü defterleri
-    return res.json({ ok: true, deletedIds: allIds, releasedBooks });
+  const { deletedIds, cityBuildings, mediaItems } = result;
+  if (deletedIds.includes(activeRoomId)) {
+    activeRoomId = 'default';
+    activeRoomType = 'room';
   }
+  const terminals = await Promise.allSettled(mediaItems.filter(media => media.type === 'roomsession')
+    .map(media => stopTerminalsForMedia(media.id, media.roomId)));
+  for (const terminal of terminals) {
+    if (terminal.status === 'rejected') console.error('[room delete] terminal:', terminal.reason);
+  }
+  stopRoomBackgroundWork(mediaItems.map(media => media.id));
 
-  // Delete uploaded files for this room's media
-  const mediaItems = await prisma.media.findMany({ where: { roomId: id } });
-  for (const m of mediaItems) {
-    if (m.url && m.url.startsWith('/uploads/')) {
-      const filePath = path.join(__dirname, 'public', m.url);
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  const uploads = [...new Set(mediaItems.map(media => media.url).filter(url => url?.startsWith('/uploads/')))];
+  if (uploads.length) {
+    try {
+      const retained = await prisma.media.findMany({ where: { url: { in: uploads } }, select: { url: true } });
+      const inUse = new Set(retained.map(media => media.url));
+      unlinkUploads(uploads.filter(url => !inUse.has(url)));
+    } catch (error) {
+      console.error('[room delete] uploads:', error.message);
     }
   }
-
-  await Promise.all(mediaItems.filter(m => m.type === 'roomsession').map(m => stopTerminalsForMedia(m.id, id)))
-  stopRoomBackgroundWork(mediaItems.map(m => m.id));
-  // onDelete: Cascade removes media/doors/floor automatically
-  await prisma.room.delete({ where: { id } });
-  await cleanupSyncGroups();   // silinen odadaki senkron üyeler → tek kalan grupları çöz
-  removeRoomDiskArtifacts(id);
-
-  if (activeRoomId === id) activeRoomId = 'default';
-  const releasedBooks = await releaseRoomBooks(mediaItems.flatMap(m => libIdsIn(m.content)));
-  res.json({ ok: true, deletedIds: [id], releasedBooks });
+  await cleanupSyncGroups().catch(error => console.error('[room delete] sync groups:', error.message));
+  for (const roomId of deletedIds) removeRoomDiskArtifacts(roomId);
+  const releasedBooks = await releaseRoomBooks(mediaItems.flatMap(media => libIdsIn(media.content)));
+  res.json({ ok: true, deletedIds, releasedBooks, cityBuildings });
 });
 
 app.get('/api/rooms/:id/details', async (req, res) => {
@@ -698,6 +674,7 @@ app.put('/api/rooms/:id/settings', async (req, res) => {
     if (parentId !== undefined) data.parentId = parentId || null;
     if (coverImage !== undefined) data.coverImage = coverImage || null;
     if (Object.keys(data).length) await tx.room.update({ where: { id }, data });
+    if (parentId !== undefined && data.parentId !== room.parentId) await syncCityRoomParent(tx, id, data.parentId);
 
     if (Array.isArray(categoryNames)) {
       await tx.roomCategory.deleteMany({ where: { roomId: id } });
@@ -863,23 +840,26 @@ app.delete('/api/special-doors/:id', async (req, res) => {
   const tFaceWidth = oppFace < 2 ? targetConfig.gx : targetConfig.gz;
   const tJ = Math.min(pJ, tFaceWidth - 2);
   const returnAnchorId = encodeWallId(0, oppFace, tJ, targetConfig);
-  await prisma.specialDoor.deleteMany({
-    where: {
-      OR: [
-        { id },
-        { roomId: door.targetRoomId, anchorId: returnAnchorId, layer: 0 },
-        { roomId: door.targetRoomId, targetRoomId: door.roomId },
-      ],
-    },
-  });
-  await prisma.room.updateMany({
-    where: {
-      OR: [
-        { id: door.targetRoomId, parentId: door.roomId },
-        { id: door.roomId,       parentId: door.targetRoomId },
-      ],
-    },
-    data: { parentId: null },
+  await prisma.$transaction(async tx => {
+    await tx.specialDoor.deleteMany({
+      where: {
+        OR: [
+          { id },
+          { roomId: door.targetRoomId, anchorId: returnAnchorId, layer: 0 },
+          { roomId: door.targetRoomId, targetRoomId: door.roomId },
+        ],
+      },
+    });
+    const changed = await tx.room.updateMany({
+      where: {
+        OR: [
+          { id: door.targetRoomId, parentId: door.roomId },
+          { id: door.roomId,       parentId: door.targetRoomId },
+        ],
+      },
+      data: { parentId: null },
+    });
+    if (changed.count) await syncCityRoomDisconnect(tx, door.roomId, door.targetRoomId);
   });
   const allRooms = await prisma.room.findMany({ where: VISIBLE_ROOMS, include: roomInclude });
   res.json({ success: true, rooms: allRooms.map(serializeRoom) });
@@ -900,6 +880,7 @@ app.post('/api/special-doors/link', async (req, res) => {
   await prisma.$transaction(async (tx) => {
     if (linkType === 'child') {
       await tx.room.update({ where: { id: targetRoomId }, data: { parentId: activeRoomId } });
+      await syncCityRoomParent(tx, targetRoomId, activeRoomId);
     }
     await tx.specialDoor.create({ data: { roomId: activeRoomId, anchorId, targetRoomId, layer } });
   });
@@ -1056,19 +1037,15 @@ app.post('/api/rooms/:id/disconnect', async (req, res) => {
   ]);
   if (!a || !b) return res.status(404).json({ error: 'Oda bulunamadı' });
 
-  const pair = { OR: [{ roomId: id, targetRoomId: otherId }, { roomId: otherId, targetRoomId: id }] };
-  const [doors, links, parent] = await prisma.$transaction([
-    prisma.specialDoor.deleteMany({ where: pair }),
-    prisma.roomLink.deleteMany({ where: pair }),
-    prisma.room.updateMany({
-      where: { OR: [{ id: otherId, parentId: id }, { id, parentId: otherId }] },
-      data: { parentId: null },
-    }),
-  ]);
+  const removed = await prisma.$transaction(async tx => {
+    const counts = await disconnectRoomPair(tx, id, otherId);
+    await syncCityRoomDisconnect(tx, id, otherId);
+    return counts;
+  });
   const allRooms = await prisma.room.findMany({ where: VISIBLE_ROOMS, orderBy: { lastActiveAt: 'desc' }, include: roomInclude });
   res.json({
     success: true,
-    removed: { specialDoors: doors.count, roomLinks: links.count, parent: parent.count },
+    removed,
     rooms: allRooms.map(serializeRoom),
   });
 });
@@ -6789,7 +6766,10 @@ function sweepOrphanRoomBooks() {
 
 // ─── Start ────────────────────────────────────────────────────────────────────
 await ensureAgentPositionTable();
+await ensureCityTable(prisma);
 await bootMigrate();
+await restoreCityRoomDiagrams(prisma, VISIBLE_ROOMS);
+await updateCityRoomBuildingTypes(prisma);
 sweepOrphanRoomBooks();
 setInterval(sweepOrphanRoomBooks, ROOM_BOOK_GRACE_MS).unref();
 app.listen(port, () => {

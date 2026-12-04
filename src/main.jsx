@@ -6,6 +6,7 @@ import App from './App.jsx'
 import WorldSelect from './pages/WorldSelect.jsx'
 import TimelineRoute from './pages/TimelineRoute.jsx'
 import CanvasRoute from './pages/CanvasRoute.jsx'
+import CityPage from './pages/city/CityPage.jsx'
 import LibraryPage from './pages/library/LibraryPage.jsx'
 import { EditNotebookPage, NewNotebookPage } from './pages/library/NotebookForm.jsx'
 import NotebookScreen from './pages/library/NotebookScreen.jsx'
@@ -18,8 +19,9 @@ createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
       <Routes>
-        {/* Ana sayfa: odalar (dünya seçimi). Seyir Defteri kitaplığı /kitaplik'te. */}
-        <Route path="/" element={<WorldSelect />} />
+        <Route path="/" element={<CityPage />} />
+        <Route path="/city" element={<Navigate to="/" replace />} />
+        <Route path="/rooms" element={<WorldSelect />} />
         <Route path="/kitaplik" element={<LibraryPage />} />
         <Route path="/new-notebook" element={<NewNotebookPage />} />
         <Route path="/edit-notebook/:id" element={<EditNotebookPage />} />
@@ -28,8 +30,7 @@ createRoot(document.getElementById('root')).render(
         <Route path="/calendar" element={<CalendarScreen />} />
         <Route path="/pano" element={<BoardScreen />} />
         <Route path="/pano/:id" element={<BoardNoteScreen />} />
-        {/* Eski adres: yer imleri / açık sekmeler ana sayfaya düşsün */}
-        <Route path="/worlds" element={<Navigate to="/" replace />} />
+        <Route path="/worlds" element={<Navigate to="/rooms" replace />} />
         <Route path="/game" element={<App />} />
         <Route path="/timeline" element={<TimelineRoute />} />
         <Route path="/canvas" element={<CanvasRoute />} />
