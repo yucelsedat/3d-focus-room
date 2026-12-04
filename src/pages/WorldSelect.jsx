@@ -888,7 +888,8 @@ export default function WorldSelect() {
       {/* Navbar */}
       <nav style={{
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        padding: '0 40px', height: 64, background: '#0a0a0a',
+        padding: '10px clamp(12px, 4vw, 40px)', minHeight: 64, background: '#0a0a0a',
+        flexWrap: 'wrap', gap: 10,
         borderBottom: '1px solid #1e1e1e', position: 'sticky', top: 0, zIndex: 100,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -900,10 +901,10 @@ export default function WorldSelect() {
           }}>F</div>
           <span style={{ fontWeight: 800, fontSize: 18, letterSpacing: 0.5 }}>Focus Room</span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'clamp(6px, 1.5vw, 20px)' }}>
           <button
-            onClick={() => navigate('/kitaplik')}
-            title="Defterlerin durduğu kitaplık"
+            onClick={() => navigate('/')}
+            title="İzometrik şehir kur"
             style={{
               display: 'flex', alignItems: 'center', gap: 8,
               padding: '8px 14px', borderRadius: 10, background: 'transparent',
@@ -914,50 +915,9 @@ export default function WorldSelect() {
             onMouseLeave={e => { e.currentTarget.style.borderColor = '#262626'; e.currentTarget.style.color = '#ddd' }}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="3.5" y="3.5" width="4" height="17" rx="1" />
-              <rect x="9" y="5.5" width="4" height="15" rx="1" />
-              <path d="M14.3 6.6l3.4-1.1 4 13.4-3.4 1.1z" />
+              <path d="M3 21h18M5 21V10h5v11m0-15h5v15m0-8h4v8M12.5 9h.01m-.01 4h.01m-.01 4h.01" />
             </svg>
-            Kitaplık
-          </button>
-          <button
-            onClick={() => navigate('/timeline')}
-            title="Ne yaptık, ne planlıyoruz — zaman ekseni"
-            style={{
-              display: 'flex', alignItems: 'center', gap: 8,
-              padding: '8px 14px', borderRadius: 10, background: 'transparent',
-              border: '1px solid #262626', color: '#ddd', fontSize: 14, fontWeight: 700,
-              cursor: 'pointer', letterSpacing: 0.3,
-            }}
-            onMouseEnter={e => { e.currentTarget.style.borderColor = '#ff8a1f'; e.currentTarget.style.color = '#fff' }}
-            onMouseLeave={e => { e.currentTarget.style.borderColor = '#262626'; e.currentTarget.style.color = '#ddd' }}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <line x1="2" y1="16" x2="22" y2="16" />
-              <circle cx="7" cy="16" r="2" fill="currentColor" />
-              <circle cx="16" cy="16" r="2" fill="currentColor" />
-              <path d="M7 14V6h6" /><path d="M16 14v-4h4" />
-            </svg>
-            Timeline
-          </button>
-          <button
-            onClick={() => navigate('/canvas')}
-            title="Tam ekran canvas — kopyalayıp bir odanın duvarına ekleyebilirsin"
-            style={{
-              display: 'flex', alignItems: 'center', gap: 8,
-              padding: '8px 14px', borderRadius: 10, background: 'transparent',
-              border: '1px solid #262626', color: '#ddd', fontSize: 14, fontWeight: 700,
-              cursor: 'pointer', letterSpacing: 0.3,
-            }}
-            onMouseEnter={e => { e.currentTarget.style.borderColor = '#ff8a1f'; e.currentTarget.style.color = '#fff' }}
-            onMouseLeave={e => { e.currentTarget.style.borderColor = '#262626'; e.currentTarget.style.color = '#ddd' }}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="14" rx="2" />
-              <path d="M7 14l3-3 2 2 3-4 2 3" />
-              <path d="M9 21h6" />
-            </svg>
-            Canvas
+            City
           </button>
           <div style={{ position: 'relative' }}>
             <input

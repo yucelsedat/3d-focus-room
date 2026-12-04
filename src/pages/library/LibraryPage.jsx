@@ -317,7 +317,7 @@ export default function LibraryPage() {
             leading={
               <button
                 type="button"
-                onClick={() => navigate('/')}
+                onClick={() => navigate('/rooms')}
                 aria-label="Odalar"
                 title="3B odalara git"
                 className="lib-press"
