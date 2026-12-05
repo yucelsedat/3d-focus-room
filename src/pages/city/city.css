@@ -42,6 +42,7 @@
 .city-nav a:hover, .city-nav a:focus-visible { color: var(--city-ink); background: #d8ebdb16; }
 .city-header-actions { justify-self: end; display: flex; align-items: center; gap: 12px; white-space: nowrap; }
 .city-status { display: flex; align-items: center; gap: 8px; color: var(--city-muted); font-size: 0.82rem; }
+.city-status-label { max-inline-size: 28vw; overflow: hidden; text-overflow: ellipsis; }
 .city-status::before { content: ''; flex: 0 0 8px; background: var(--city-accent); width: 8px; height: 8px; border-radius: 50%; }
 .city-status[data-state='ready']::before { background: #9ac79b; }
 .city-status[data-state='error']::before { background: #f3917b; }
@@ -70,7 +71,7 @@
 .city-zoom { display: flex; gap: 4px; white-space: nowrap; }
 
 
-.city-page button, .city-page input, .city-page select {
+.city-page button:not(:where(.city-map-menu *)), .city-page input:not(:where(.city-map-menu *)), .city-page select {
   border: 1px solid var(--city-line);
   border-radius: 7px;
   background: #182522;
@@ -78,9 +79,9 @@
   font: inherit;
   padding: 7px 9px;
 }
-.city-page button { cursor: pointer; }
-.city-page button:disabled { cursor: default; opacity: 0.5; }
-.city-page button:hover:not(:disabled), .city-page button[aria-pressed='true'] { border-color: var(--city-accent); }
+.city-page button:not(:where(.city-map-menu *)) { cursor: pointer; }
+.city-page button:not(:where(.city-map-menu *)):disabled { cursor: default; opacity: 0.5; }
+.city-page button:not(:where(.city-map-menu *)):hover:not(:disabled), .city-page button:not(:where(.city-map-menu *))[aria-pressed='true'] { border-color: var(--city-accent); }
 .city-page :focus-visible { outline: 2px solid var(--city-accent); outline-offset: 2px; }
 .city-tool-bar {
   position: fixed;

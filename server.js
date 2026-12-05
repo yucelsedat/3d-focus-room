@@ -19,10 +19,10 @@ import * as Spawn from './server/sessions/spawnProfiles.js';
 import { killOrphanSessionsIn } from './server/sessions/orphans.js';
 import { cliModel, VERIFY_MODEL, PARTIAL_STREAM_TILES } from './server/sessions/spawnProfiles.js';
 import { libIdsIn, registerLibraryRoutes, sweepRoomBooks } from './server/library.js';
-import { ensureCityTable, registerCityRoutes, syncCityRoomDisconnect, syncCityRoomParent } from './server/city.js';
+import { registerCityRoutes, syncCityRoomDisconnect, syncCityRoomName, syncCityRoomParent } from './server/city.js';
 import { disconnectRoomPair } from './server/roomRelationships.js';
 import { deleteRooms } from './server/roomDeletion.js';
-import { updateCityRoomBuildingTypes, restoreCityRoomDiagrams } from './server/cityRoomMove.js';
+import { restoreCityRoomDiagrams } from './server/cityRoomMove.js';
 import * as maGit from './server/maGit.js';
 import * as RoomEnv from './server/roomEnv.js';
 import * as Rounds from './server/maRounds.js';
@@ -423,18 +423,22 @@ app.post('/api/rooms', async (req, res) => {
   const { name, categoryNames = [], parentId = null, roomType = 'room' } = req.body;
   if (!name || !name.trim()) return res.status(400).json({ error: 'İsim gerekli' });
 
-  const id = `room-${Date.now()}`;
+  const id = `room-${randomUUID()}`;
   const type = ROOM_CONFIGS[roomType] ? roomType : 'room';
 
   const categories = await Promise.all(
     categoryNames.map(n => prisma.category.upsert({ where: { name: n }, update: {}, create: { name: n } }))
   );
 
-  await prisma.$transaction([
-    prisma.room.create({ data: { id, name: name.trim(), parentId: parentId || null, roomType: type } }),
-    prisma.floor.create({ data: { roomId: id, texture: defaultFloorTexture(type) } }),
-    ...categories.map(c => prisma.roomCategory.create({ data: { roomId: id, categoryId: c.id } })),
-  ]);
+  if (parentId && !await prisma.room.findFirst({ where: { AND: [{ id: parentId }, VISIBLE_ROOMS] }, select: { id: true } })) {
+    return res.status(404).json({ error: 'Üst oda bulunamadı' });
+  }
+  await prisma.$transaction(async tx => {
+    await tx.room.create({ data: { id, name: name.trim(), parentId: parentId || null, roomType: type } });
+    await tx.floor.create({ data: { roomId: id, texture: defaultFloorTexture(type) } });
+    for (const category of categories) await tx.roomCategory.create({ data: { roomId: id, categoryId: category.id } });
+    await syncCityRoomParent(tx, id, parentId || null, { create: true });
+  });
 
   const room = await prisma.room.findUnique({ where: { id }, include: roomInclude });
   res.json(serializeRoom(room));
@@ -471,10 +475,14 @@ app.put('/api/rooms/:id/name', async (req, res) => {
   const room = await prisma.room.findUnique({ where: { id } });
   if (!room) return res.status(404).json({ error: 'Oda bulunamadı' });
 
-  const updated = await prisma.room.update({
-    where: { id },
-    data: { name: name.trim() },
+  const updated = await prisma.$transaction(async tx => {
+    const current = await tx.room.findUnique({ where: { id } });
+    if (!current) return null;
+    const result = await tx.room.update({ where: { id }, data: { name: name.trim() } });
+    await syncCityRoomName(tx, id, current.name, result.name);
+    return result;
   });
+  if (!updated) return res.status(404).json({ error: 'Oda bulunamadı' });
   res.json(updated);
 });
 
@@ -560,11 +568,13 @@ app.get('/api/rooms/:id/details', async (req, res) => {
 });
 
 // ─── helper: collect all ancestor IDs ────────────────────────────────────────
-async function getAllAncestors(roomId, visited = new Set()) {
-  const room = await prisma.room.findUnique({ where: { id: roomId }, select: { parentId: true } });
-  if (room?.parentId && !visited.has(room.parentId)) {
-    visited.add(room.parentId);
-    await getAllAncestors(room.parentId, visited);
+async function getAllAncestors(roomId, db) {
+  const visited = new Set();
+  let currentId = roomId;
+  while (currentId && !visited.has(currentId)) {
+    visited.add(currentId);
+    const room = await db.room.findUnique({ where: { id: currentId }, select: { parentId: true } });
+    currentId = room?.parentId;
   }
   return visited;
 }
@@ -659,21 +669,24 @@ app.put('/api/rooms/:id/settings', async (req, res) => {
   const { id } = req.params;
   const { name, categoryNames, parentId, coverImage } = req.body;
 
-  const room = await prisma.room.findUnique({ where: { id } });
-  if (!room) return res.status(404).json({ error: 'Oda bulunamadı' });
+  const failure = await prisma.$transaction(async (tx) => {
+    const room = await tx.room.findUnique({ where: { id } });
+    if (!room) return { status: 404, error: 'Oda bulunamadı' };
+    if (parentId) {
+      if (!await tx.room.findFirst({ where: { AND: [{ id: parentId }, VISIBLE_ROOMS] } })) {
+        return { status: 404, error: 'Üst oda bulunamadı' };
+      }
+      if (parentId === id || (await getAllAncestors(parentId, tx)).has(id)) {
+        return { status: 400, error: 'Bu bağlantı oda ağacında döngü oluşturur' };
+      }
+    }
 
-  if (parentId) {
-    if (parentId === id) return res.status(400).json({ error: "Oda kendisinin parent'ı olamaz" });
-    const ancestors = await getAllAncestors(parentId);
-    if (ancestors.has(id)) return res.status(400).json({ error: "Dairesel ilişki: bu oda zaten seçilen odanın atası" });
-  }
-
-  await prisma.$transaction(async (tx) => {
     const data = {};
     if (name && name.trim()) data.name = name.trim();
     if (parentId !== undefined) data.parentId = parentId || null;
     if (coverImage !== undefined) data.coverImage = coverImage || null;
     if (Object.keys(data).length) await tx.room.update({ where: { id }, data });
+    if (data.name && data.name !== room.name) await syncCityRoomName(tx, id, room.name, data.name);
     if (parentId !== undefined && data.parentId !== room.parentId) await syncCityRoomParent(tx, id, data.parentId);
 
     if (Array.isArray(categoryNames)) {
@@ -685,6 +698,7 @@ app.put('/api/rooms/:id/settings', async (req, res) => {
     }
   });
 
+  if (failure) return res.status(failure.status).json({ error: failure.error });
   const updated = await prisma.room.findUnique({ where: { id }, include: roomInclude });
   res.json(serializeRoom(updated));
 });
@@ -791,7 +805,8 @@ app.post('/api/special-doors', async (req, res) => {
   const { anchorId, childRoomName, layer = 0, roomType = 'room' } = req.body;
   if (!childRoomName?.trim()) return res.status(400).json({ error: 'Oda adı gerekli' });
 
-  const childId = `room-${Date.now()}`;
+  const childId = `room-${randomUUID()}`;
+  const sourceId = activeRoomId;
   const childType = ROOM_CONFIGS[roomType] ? roomType : 'room';
   const parentConfig = configForLayer(layer);
   const childConfig  = ROOM_CONFIGS[childType];
@@ -803,16 +818,17 @@ app.post('/api/special-doors', async (req, res) => {
   const childJ = Math.min(pJ, childFaceWidth - 2);
   const childReturnAnchorId = encodeWallId(0, oppFace, childJ, childConfig);
 
-  await prisma.$transaction([
-    prisma.room.create({ data: { id: childId, name: childRoomName.trim(), parentId: activeRoomId, roomType: childType } }),
-    prisma.floor.create({ data: { roomId: childId, texture: defaultFloorTexture(childType) } }),
-    prisma.specialDoor.create({ data: { roomId: activeRoomId, anchorId, targetRoomId: childId, layer } }),
-    prisma.specialDoor.create({ data: { roomId: childId, anchorId: childReturnAnchorId, targetRoomId: activeRoomId, layer: 0 } }),
-  ]);
+  await prisma.$transaction(async tx => {
+    await tx.room.create({ data: { id: childId, name: childRoomName.trim(), parentId: sourceId, roomType: childType } });
+    await tx.floor.create({ data: { roomId: childId, texture: defaultFloorTexture(childType) } });
+    await tx.specialDoor.create({ data: { roomId: sourceId, anchorId, targetRoomId: childId, layer } });
+    await tx.specialDoor.create({ data: { roomId: childId, anchorId: childReturnAnchorId, targetRoomId: sourceId, layer: 0 } });
+    await syncCityRoomParent(tx, childId, sourceId, { create: true });
+  });
 
   const child = await prisma.room.findUnique({ where: { id: childId }, include: roomInclude });
   const parentSpecialDoors = await prisma.specialDoor.findMany({
-    where: { roomId: activeRoomId },
+    where: { roomId: sourceId },
     include: { target: { select: { id: true, name: true } } },
   });
   res.json({
@@ -822,45 +838,32 @@ app.post('/api/special-doors', async (req, res) => {
 });
 
 app.delete('/api/special-doors/:id', async (req, res) => {
-  const id = parseInt(req.params.id);
-  const door = await prisma.specialDoor.findUnique({
-    where: { id },
-    include: {
-      room:   { select: { roomType: true } },
-      target: { select: { roomType: true } },
-    },
-  });
-  if (!door) return res.status(404).json({ error: 'Bulunamadı' });
-  const sourceType = door.room?.roomType ?? 'room';
-  const config = configForLayer(door.layer, sourceType);
-  const targetType = door.target?.roomType ?? 'room';
-  const targetConfig = ROOM_CONFIGS[targetType] ?? ROOM_CONFIGS.room;
-  const { face: pFace, j: pJ } = decodeWallId(door.anchorId, config);
-  const oppFace = [1, 0, 3, 2][pFace];
-  const tFaceWidth = oppFace < 2 ? targetConfig.gx : targetConfig.gz;
-  const tJ = Math.min(pJ, tFaceWidth - 2);
-  const returnAnchorId = encodeWallId(0, oppFace, tJ, targetConfig);
-  await prisma.$transaction(async tx => {
-    await tx.specialDoor.deleteMany({
-      where: {
-        OR: [
-          { id },
-          { roomId: door.targetRoomId, anchorId: returnAnchorId, layer: 0 },
-          { roomId: door.targetRoomId, targetRoomId: door.roomId },
-        ],
-      },
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id)) return res.status(400).json({ error: 'Geçersiz kapı' });
+  const found = await prisma.$transaction(async tx => {
+    const door = await tx.specialDoor.findUnique({ where: { id } });
+    if (!door) return false;
+    const reverse = { roomId: door.targetRoomId, targetRoomId: door.roomId };
+    await tx.specialDoor.deleteMany({ where: { OR: [{ id }, reverse] } });
+    const remaining = await tx.specialDoor.findFirst({
+      where: { OR: [reverse, { roomId: door.roomId, targetRoomId: door.targetRoomId }] },
+      select: { id: true },
     });
-    const changed = await tx.room.updateMany({
-      where: {
-        OR: [
-          { id: door.targetRoomId, parentId: door.roomId },
-          { id: door.roomId,       parentId: door.targetRoomId },
-        ],
-      },
-      data: { parentId: null },
-    });
-    if (changed.count) await syncCityRoomDisconnect(tx, door.roomId, door.targetRoomId);
+    if (!remaining) {
+      const changed = await tx.room.updateMany({
+        where: {
+          OR: [
+            { id: door.targetRoomId, parentId: door.roomId },
+            { id: door.roomId, parentId: door.targetRoomId },
+          ],
+        },
+        data: { parentId: null },
+      });
+      if (changed.count) await syncCityRoomDisconnect(tx, door.roomId, door.targetRoomId);
+    }
+    return true;
   });
+  if (!found) return res.status(404).json({ error: 'Bulunamadı' });
   const allRooms = await prisma.room.findMany({ where: VISIBLE_ROOMS, include: roomInclude });
   res.json({ success: true, rooms: allRooms.map(serializeRoom) });
 });
@@ -869,24 +872,25 @@ app.post('/api/special-doors/link', async (req, res) => {
   const { anchorId, targetRoomId, linkType, layer = 0 } = req.body;
   if (!targetRoomId) return res.status(400).json({ error: 'Oda seçilmedi' });
 
-  // Child bağlamak hedefin parent'ını aktif oda yapar: hedef aktif odanın kendisi
-  // ya da atasıysa ağaçta döngü oluşur ve odalar ana sayfadan kaybolur.
-  if (linkType === 'child') {
-    if (targetRoomId === activeRoomId) return res.status(400).json({ error: "Oda kendisinin child'ı olamaz" });
-    const ancestors = await getAllAncestors(activeRoomId);
-    if (ancestors.has(targetRoomId)) return res.status(400).json({ error: "Dairesel ilişki: seçilen oda bu odanın atası, child olarak bağlanamaz" });
-  }
-
-  await prisma.$transaction(async (tx) => {
-    if (linkType === 'child') {
-      await tx.room.update({ where: { id: targetRoomId }, data: { parentId: activeRoomId } });
-      await syncCityRoomParent(tx, targetRoomId, activeRoomId);
+  const sourceId = activeRoomId;
+  const failure = await prisma.$transaction(async tx => {
+    const target = await tx.room.findFirst({ where: { AND: [{ id: targetRoomId }, VISIBLE_ROOMS] } });
+    if (!target) return { status: 404, error: 'Oda bulunamadı' };
+    const childId = linkType === 'parent' ? sourceId : targetRoomId;
+    const parentId = linkType === 'parent' ? targetRoomId : sourceId;
+    if (childId === parentId || (await getAllAncestors(parentId, tx)).has(childId)) {
+      return { status: 400, error: 'Bu bağlantı oda ağacında döngü oluşturur' };
     }
-    await tx.specialDoor.create({ data: { roomId: activeRoomId, anchorId, targetRoomId, layer } });
+    if (linkType === 'child' || linkType === 'parent') {
+      await tx.room.update({ where: { id: childId }, data: { parentId } });
+      await syncCityRoomParent(tx, childId, parentId);
+    }
+    await tx.specialDoor.create({ data: { roomId: sourceId, anchorId, targetRoomId, layer } });
   });
+  if (failure) return res.status(failure.status).json({ error: failure.error });
 
   const updatedDoors = await prisma.specialDoor.findMany({
-    where: { roomId: activeRoomId },
+    where: { roomId: sourceId },
     include: { target: { select: { id: true, name: true } } },
   });
   const allRooms = await prisma.room.findMany({ where: VISIBLE_ROOMS, include: roomInclude });
@@ -958,11 +962,12 @@ app.get('/api/rooms/:id/links', async (req, res) => {
 app.post('/api/room-links', async (req, res) => {
   const { anchorId, roomName, layer = 0, roomType = 'room' } = req.body;
   if (!roomName?.trim()) return res.status(400).json({ error: 'Oda adı gerekli' });
-  if (await anchorOccupied(activeRoomId, anchorId, layer)) {
+  const sourceId = activeRoomId;
+  if (await anchorOccupied(sourceId, anchorId, layer)) {
     return res.status(400).json({ error: 'Bu duvarda zaten bir kapı var' });
   }
 
-  const newId = `room-${Date.now()}`;
+  const newId = `room-${randomUUID()}`;
   const newType = ROOM_CONFIGS[roomType] ? roomType : 'room';
   const sourceConfig = configForLayer(layer);
   const newConfig    = ROOM_CONFIGS[newType];
@@ -974,15 +979,16 @@ app.post('/api/room-links', async (req, res) => {
   const newJ = Math.min(sJ, newFaceWidth - 2);
   const returnAnchorId = encodeWallId(0, oppFace, newJ, newConfig);
 
-  await prisma.$transaction([
-    prisma.room.create({ data: { id: newId, name: roomName.trim(), roomType: newType } }),
-    prisma.floor.create({ data: { roomId: newId, texture: defaultFloorTexture(newType) } }),
-    prisma.roomLink.create({ data: { roomId: activeRoomId, anchorId, targetRoomId: newId, layer } }),
-    prisma.roomLink.create({ data: { roomId: newId, anchorId: returnAnchorId, targetRoomId: activeRoomId, layer: 0 } }),
-  ]);
+  await prisma.$transaction(async tx => {
+    await tx.room.create({ data: { id: newId, name: roomName.trim(), roomType: newType } });
+    await tx.floor.create({ data: { roomId: newId, texture: defaultFloorTexture(newType) } });
+    await tx.roomLink.create({ data: { roomId: sourceId, anchorId, targetRoomId: newId, layer } });
+    await tx.roomLink.create({ data: { roomId: newId, anchorId: returnAnchorId, targetRoomId: sourceId, layer: 0 } });
+    await syncCityRoomParent(tx, newId, null, { create: true, nearRoomId: sourceId });
+  });
 
   const created = await prisma.room.findUnique({ where: { id: newId }, include: roomInclude });
-  const links = await roomLinksOf(activeRoomId);
+  const links = await roomLinksOf(sourceId);
   res.json({
     linkedRoom: serializeRoom(created),
     roomLinks: links.map(link => serializeRoomLink(link)),
@@ -6766,10 +6772,8 @@ function sweepOrphanRoomBooks() {
 
 // ─── Start ────────────────────────────────────────────────────────────────────
 await ensureAgentPositionTable();
-await ensureCityTable(prisma);
 await bootMigrate();
 await restoreCityRoomDiagrams(prisma, VISIBLE_ROOMS);
-await updateCityRoomBuildingTypes(prisma);
 sweepOrphanRoomBooks();
 setInterval(sweepOrphanRoomBooks, ROOM_BOOK_GRACE_MS).unref();
 app.listen(port, () => {

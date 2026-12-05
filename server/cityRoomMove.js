@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto'
 import { CITY_TYPES, chunkAt, tileKey } from '../src/pages/city/model.js'
 import { planParentRoads } from '../src/pages/city/parentRoads.js'
 import { matchCityRoomLayout } from './cityRoomLayout.js'
-import { roomBuildingTypes } from './cityRoomTypes.js'
 
 export async function insertCityDiagramEdges(tx, edges) {
   for (let offset = 0; offset < edges.length; offset += 200) {
@@ -31,10 +30,15 @@ export async function restoreCityRoomDiagrams(prisma, visibleRooms) {
       where: visibleRooms, select: { id: true, name: true, parentId: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }],
     })
     const byId = new Map(rooms.map(room => [room.id, room]))
-    const occupied = new Map(buildings.map(tile => [tileKey(tile.x, tile.y), tile]))
+    const occupiedByMap = new Map()
+    for (const tile of buildings) {
+      const occupied = occupiedByMap.get(tile.mapId) ?? new Map()
+      occupied.set(tileKey(tile.x, tile.y), tile)
+      occupiedByMap.set(tile.mapId, occupied)
+    }
     const plans = candidates.flatMap(tile => {
       if (!byId.has(tile.roomId) || !rooms.some(room => room.parentId === tile.roomId)) return []
-      const plan = matchCityRoomLayout(byId.get(tile.roomId), rooms, tile, occupied)
+      const plan = matchCityRoomLayout(byId.get(tile.roomId), rooms, tile, occupiedByMap.get(tile.mapId))
       return plan ? [plan] : []
     }).sort((a, b) => b.length - a.length)
 
@@ -55,27 +59,6 @@ export async function restoreCityRoomDiagrams(prisma, visibleRooms) {
       }
     }
     await insertCityDiagramEdges(tx, recovered)
-  })
-}
-
-export async function updateCityRoomBuildingTypes(prisma) {
-  await prisma.$transaction(async tx => {
-    const tiles = await tx.$queryRaw`
-      SELECT building."id", building."type", incoming."parentId"
-      FROM "CityBuilding" AS building
-      JOIN "CityBuildingRoom" AS link ON link."buildingId" = building."id"
-      LEFT JOIN "CityRoomDiagramEdge" AS incoming ON incoming."buildingId" = building."id" AND NOT incoming."shared"
-      WHERE incoming."parentId" IS NOT NULL OR EXISTS (
-        SELECT 1 FROM "CityRoomDiagramEdge" AS outgoing WHERE outgoing."parentId" = building."id" AND NOT outgoing."shared"
-      )
-    `
-    const types = roomBuildingTypes(tiles)
-    for (const tile of tiles) {
-      const type = types.get(tile.id)
-      if (type && type !== tile.type) {
-        await tx.$executeRaw`UPDATE "CityBuilding" SET "type" = ${type} WHERE "id" = ${tile.id}`
-      }
-    }
   })
 }
 
@@ -107,8 +90,8 @@ async function readCityBranch(tx, id) {
   return { members, subgroupEdges, byParent, byBuilding }
 }
 
-export async function removeCityBranch(tx, id) {
-  const tiles = await tx.$queryRaw`SELECT "id", "type" FROM "CityBuilding"`
+export async function removeCityBranch(tx, mapId, id) {
+  const tiles = await tx.$queryRaw`SELECT "id", "type" FROM "CityBuilding" WHERE "mapId" = ${mapId}`
   const byId = new Map(tiles.map(tile => [tile.id, tile]))
   if (!byId.has(id)) return { status: 404, error: 'Yapı artık mevcut değil.' }
 
@@ -126,8 +109,8 @@ export async function removeCityBranch(tx, id) {
   return {}
 }
 
-export async function moveCityBuildings(tx, id, x, y, isCoordinate, turn = 0) {
-  const tiles = await tx.$queryRaw`SELECT * FROM "CityBuilding"`
+export async function moveCityBuildings(tx, mapId, id, x, y, isCoordinate, turn = 0) {
+  const tiles = await tx.$queryRaw`SELECT * FROM "CityBuilding" WHERE "mapId" = ${mapId}`
   const byId = new Map(tiles.map(tile => [tile.id, tile]))
   const source = byId.get(id)
   if (!source) return { status: 404, error: 'Yapı artık mevcut değil.' }
@@ -152,7 +135,7 @@ export async function moveCityBuildings(tx, id, x, y, isCoordinate, turn = 0) {
   const ownedParentRoads = new Set(parentRoadEdges.filter(edge => !edge.shared &&
     byBuilding.get(edge.buildingId).every(other => parentIds.has(other.parentId))).map(edge => edge.buildingId))
 
-  const chunks = await tx.$queryRaw`SELECT "x", "y" FROM "CityChunk"`
+  const chunks = await tx.$queryRaw`SELECT "x", "y" FROM "CityChunk" WHERE "mapId" = ${mapId}`
   const regions = new Set(chunks.map(tile => tileKey(tile.x, tile.y)))
   const occupied = new Map(tiles.map(tile => [tileKey(tile.x, tile.y), tile]))
   const moved = []
@@ -244,8 +227,8 @@ export async function moveCityBuildings(tx, id, x, y, isCoordinate, turn = 0) {
   const roadsToInsert = [...newRoads, ...[...copied.values()].filter(road => !road.shared)]
   for (const road of roadsToInsert) {
     await tx.$executeRaw`
-      INSERT INTO "CityBuilding" ("id", "x", "y", "type", "name")
-      VALUES (${road.id}, ${road.x}, ${road.y}, 'road', ${CITY_TYPES.road.label})
+      INSERT INTO "CityBuilding" ("id", "x", "y", "type", "name", "mapId")
+      VALUES (${road.id}, ${road.x}, ${road.y}, 'road', ${CITY_TYPES.road.label}, ${mapId})
     `
   }
   await insertCityDiagramEdges(tx, parentPaths)
