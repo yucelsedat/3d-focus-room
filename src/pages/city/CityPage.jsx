@@ -190,6 +190,12 @@ function CityEditor({ map, mapError, mapMenu }) {
         else chooseTool('select')
         return
       }
+      if (tool === 'room' && event.key === 'Escape') {
+        event.preventDefault()
+        setPlacementRoom(null)
+        chooseTool('select')
+        return
+      }
       const entry = TOOLS[Number(event.key) - 1]
       if (!entry) return
       event.preventDefault()
@@ -303,9 +309,11 @@ function CityEditor({ map, mapError, mapMenu }) {
     if (roomMode) {
       if (existing) return
       void save(async () => {
-        const result = await mapRequest('/buildings/from-room', 'POST', { x, y, roomId: placementRoom.id })
+        const room = placementRoom.id ? { roomId: placementRoom.id } : { newRoomName: placementRoom.name }
+        const result = await mapRequest('/buildings/from-room', 'POST', { x, y, ...room })
         setBuildings(result.buildings)
         setTool('select')
+        if (!placementRoom.id) setPlacementRoom(null)
       })
       return
     }
