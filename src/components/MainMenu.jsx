@@ -3,6 +3,12 @@ import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore'
 import { loadRoom as loadRoomUtil } from '../utils/loadRoom'
 
+async function readRoomResponse(response) {
+  const data = await response.json()
+  if (!response.ok) throw new Error(data?.error || 'Oda bağlantıları yüklenemedi')
+  return data
+}
+
 export function MainMenu() {
   const {
     menuModal, closeMenuModal,
@@ -36,8 +42,11 @@ export function MainMenu() {
   const [setParentId, setSetParentId] = useState(null)
   const [setChildren, setSetChildren] = useState([])
   const [settingsTab, setSettingsTab] = useState('genel')
-  const [connDoors, setConnDoors] = useState([])
-  const [connLoading, setConnLoading] = useState(false)
+  const [connections, setConnections] = useState({ children: [], doors: [] })
+  const [connVersion, setConnVersion] = useState(0)
+  const [connMutating, setConnMutating] = useState(false)
+  const connectionKey = JSON.stringify([currentRoomId, connVersion])
+  const connLoading = connMutating || connections.key !== connectionKey
   const [deleteConfirm, setDeleteConfirm] = useState(null)
 
   // ── Global lists for autocomplete ───────────────────────────────────────────
@@ -63,20 +72,27 @@ export function MainMenu() {
     setSetChildren(room.children || [])
     setSetCatInput('')
     setSetParentSearch('')
-    setSettingsTab('genel')
-    setConnDoors([])
   }, [view, currentRoomId, rooms])
 
-  // Fetch special doors when connections tab is active
   useEffect(() => {
-    if (view !== 'settings' || settingsTab !== 'baglantilar') return
-    setConnLoading(true)
-    fetch('/api/special-doors')
-      .then(r => r.json())
-      .then(setConnDoors)
-      .catch(() => setConnDoors([]))
-      .finally(() => setConnLoading(false))
-  }, [view, settingsTab])
+    if (!menuModal || view !== 'settings' || settingsTab !== 'baglantilar') return
+    const controller = new AbortController()
+    const options = { signal: controller.signal }
+    Promise.allSettled([
+      fetch(`/api/rooms/${encodeURIComponent(currentRoomId)}/details`, options).then(readRoomResponse),
+      fetch('/api/special-doors', options).then(readRoomResponse),
+    ]).then(([room, doors]) => {
+      if (controller.signal.aborted) return
+      setConnections({
+        key: connectionKey,
+        children: room.status === 'fulfilled' ? room.value.children ?? [] : [],
+        doors: doors.status === 'fulfilled' ? doors.value : [],
+      })
+      const failure = [room, doors].find(result => result.status === 'rejected')
+      if (failure) setError(failure.reason.message)
+    })
+    return () => controller.abort()
+  }, [menuModal, view, settingsTab, currentRoomId, connectionKey])
 
   if (!menuModal) return null
 
@@ -146,32 +162,49 @@ export function MainMenu() {
 
   // ── Delete special door connection only ─────────────────────────────────────
   async function deleteConnection(doorId) {
-    setConnLoading(true); setError('')
+    setConnMutating(true); setError('')
     try {
       const res = await fetch(`/api/special-doors/${doorId}`, { method: 'DELETE' })
       if (!res.ok) { const e = await res.json(); throw new Error(e.error || 'Silinemedi') }
       const data = await res.json()
       if (data.rooms) setRooms(data.rooms)
-      const updated = await fetch('/api/special-doors').then(r => r.json())
-      setConnDoors(updated)
+      setConnVersion(version => version + 1)
     } catch (e) { setError(e.message) }
-    finally { setConnLoading(false) }
+    finally { setConnMutating(false) }
+  }
+
+  async function disconnectChild(childId) {
+    setConnMutating(true); setError('')
+    try {
+      const response = await fetch(`/api/rooms/${encodeURIComponent(currentRoomId)}/disconnect`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ otherId: childId }),
+      })
+      const data = await readRoomResponse(response)
+      setRooms(data.rooms)
+      setConnVersion(version => version + 1)
+    } catch (error) { setError(error.message) }
+    finally { setConnMutating(false) }
   }
 
   // ── Delete connected room entirely ──────────────────────────────────────────
   async function deleteConnectedRoom(targetRoomId, cascade = false) {
-    setConnLoading(true); setError(''); setDeleteConfirm(null)
+    setConnMutating(true); setError(''); setDeleteConfirm(null)
     try {
       const url = `/api/rooms/${targetRoomId}${cascade ? '?cascade=true' : ''}`
       const res = await fetch(url, { method: 'DELETE' })
       if (!res.ok) { const e = await res.json(); throw new Error(e.error || 'Silinemedi') }
       const data = await res.json()
-      const deletedIds = data.deletedIds || [targetRoomId]
-      setRooms(rooms.filter(r => !deletedIds.includes(r.id)))
-      const updated = await fetch('/api/special-doors').then(r => r.json())
-      setConnDoors(updated)
+      const deleted = new Set(data.deletedIds || [targetRoomId])
+      setRooms(useStore.getState().rooms.filter(room => !deleted.has(room.id)).map(room => ({
+        ...room,
+        parent: deleted.has(room.parent?.id) ? null : room.parent,
+        children: (room.children ?? []).filter(child => !deleted.has(child.id)),
+      })))
+      setConnVersion(version => version + 1)
     } catch (e) { setError(e.message) }
-    finally { setConnLoading(false) }
+    finally { setConnMutating(false) }
   }
 
   // ── Delete room ─────────────────────────────────────────────────────────────
@@ -191,6 +224,31 @@ export function MainMenu() {
         if (def) await loadRoom(def.id, def.name)
       }
     } catch (e) { setError(e.message); setLoading(false) }
+  }
+
+  const childIds = new Set(connections.children.map(child => child.id))
+  const standaloneDoors = connections.doors.filter(door => !childIds.has(door.targetRoomId))
+
+  function connectionRow(key, id, name, detail, onDisconnect, disconnectTitle) {
+    return (
+      <div key={key} style={s.connRow}>
+        <div style={{ flex: 1, overflow: 'hidden' }}>
+          <span style={{ fontSize: '14px', color: '#ccc', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {name}
+          </span>
+          <span style={{ fontSize: '11px', color: '#888' }}>{detail}</span>
+        </div>
+        <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+          <button style={s.warnBtn} onClick={onDisconnect} disabled={connLoading} title={disconnectTitle}>
+            Bağlantıyı Sil
+          </button>
+          <button style={s.dangerBtn} onClick={() => setDeleteConfirm({ id, name, fromConn: true })}
+            disabled={connLoading || id === 'default'} title="Bağlı odayı ve içeriğini sil">
+            Odayı Sil
+          </button>
+        </div>
+      </div>
+    )
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -230,8 +288,8 @@ export function MainMenu() {
 
   // ─── Render ─────────────────────────────────────────────────────────────────
   return (
-    <div style={s.overlay}>
-      <div style={s.modal}>
+    <div style={s.overlay} onClick={e => e.stopPropagation()}>
+      <div style={s.modal} role="dialog" aria-modal="true" aria-label="Focus Room menüsü">
 
         {/* Header */}
         <div style={s.header}>
@@ -253,7 +311,7 @@ export function MainMenu() {
               <button style={s.otherBtn} onClick={() => { setNewName(''); setNewRoomType('room'); setNewCategories([]); setNewParentId(null); setNewHasParent(false); setView('new-room'); setError('') }} disabled={loading}>
                 Yeni Oda
               </button>
-              <button style={s.otherBtn} onClick={() => { setView('settings'); setError('') }} disabled={loading}>
+              <button style={s.otherBtn} onClick={() => { setSettingsTab('genel'); setConnections({ children: [], doors: [] }); setView('settings'); setError('') }} disabled={loading}>
                 Oda Ayarları
               </button>
               <button style={s.otherBtn} onClick={() => { setView('rooms'); setError('') }} disabled={loading}>
@@ -471,41 +529,25 @@ export function MainMenu() {
             {settingsTab === 'baglantilar' && (
               <>
                 {connLoading && <div style={{ color: '#666', fontSize: '13px' }}>Yükleniyor...</div>}
-                {!connLoading && connDoors.length === 0 && (
-                  <div style={s.emptyMsg}>Bu odanın hiç özel kapı bağlantısı yok.</div>
+                {!connLoading && !error && !connections.children.length && !standaloneDoors.length && (
+                  <div style={s.emptyMsg}>Bu odanın alt odası veya özel kapı bağlantısı yok.</div>
                 )}
-                {!connLoading && connDoors.length > 0 && (
+                {!connLoading && connections.children.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div style={s.fieldLabel}>Alt Odalar</div>
+                    {connections.children.map(child => connectionRow(
+                      child.id, child.id, child.name, 'Alt oda', () => disconnectChild(child.id),
+                      'Üst–alt oda ilişkisini ve varsa bağlantı kapılarını kaldır',
+                    ))}
+                  </div>
+                )}
+                {!connLoading && standaloneDoors.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     <div style={s.fieldLabel}>Özel Kapı Bağlantıları</div>
-                    {connDoors.map(door => (
-                      <div key={door.id} style={s.connRow}>
-                        <div style={{ flex: 1, overflow: 'hidden' }}>
-                          <span style={{ fontSize: '14px', color: '#ccc', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {door.targetRoomName || door.targetRoomId}
-                          </span>
-                          <span style={{ fontSize: '11px', color: '#555' }}>
-                            {door.layer === 2 ? '2. bahçe kapısı' : door.layer === 1 ? 'Bahçe kapısı' : 'İç kapı'}
-                          </span>
-                        </div>
-                        <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
-                          <button
-                            style={s.warnBtn}
-                            onClick={() => deleteConnection(door.id)}
-                            disabled={connLoading}
-                            title="Sadece özel kapıları sil, oda kalır"
-                          >
-                            Bağlantıyı Sil
-                          </button>
-                          <button
-                            style={s.dangerBtn}
-                            onClick={() => setDeleteConfirm({ id: door.targetRoomId, name: door.targetRoomName || door.targetRoomId, fromConn: true })}
-                            disabled={connLoading}
-                            title="Bağlı odayı ve tüm içeriğini sil"
-                          >
-                            Odayı Sil
-                          </button>
-                        </div>
-                      </div>
+                    {standaloneDoors.map(door => connectionRow(
+                      door.id, door.targetRoomId, door.targetRoomName || door.targetRoomId,
+                      door.layer === 2 ? '2. bahçe kapısı' : door.layer === 1 ? 'Bahçe kapısı' : 'İç kapı',
+                      () => deleteConnection(door.id), 'Sadece özel kapıları sil, oda kalır',
                     ))}
                   </div>
                 )}
@@ -519,7 +561,8 @@ export function MainMenu() {
 
       {deleteConfirm && (
         <div style={s.overlay} onClick={() => setDeleteConfirm(null)}>
-          <div style={{ ...s.modal, width: 400, padding: '28px 28px 24px' }} onClick={e => e.stopPropagation()}>
+          <div style={{ ...s.modal, width: 400, padding: '28px 28px 24px' }} onClick={e => e.stopPropagation()}
+            role="alertdialog" aria-modal="true" aria-label="Odayı silme onayı">
             <div style={{ marginBottom: 16, fontWeight: 700, fontSize: 17 }}>Odayı Sil</div>
             <div style={{ marginBottom: 24, color: '#aaa', fontSize: 14, lineHeight: 1.5 }}>
               <span style={{ color: '#fff', fontWeight: 600 }}>"{deleteConfirm.name}"</span> adlı odayı silmek istiyorsunuz.
