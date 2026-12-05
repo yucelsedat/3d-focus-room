@@ -8,6 +8,7 @@ import { CITY_SIZE, CITY_TYPES, canLinkRoom, chunkAt, tileKey } from '../src/pag
 
 import { planParentRoads } from '../src/pages/city/parentRoads.js'
 import { buildingsInArea, planAreaMove } from '../src/pages/city/areaSelection.js'
+import { defaultFloorTexture } from '../src/utils/roomConfig.js'
 import { MAX_ROAD_STROKE } from '../src/pages/city/roadStroke.js'
 
 const MAX_NAME = 60
@@ -490,23 +491,32 @@ export function registerCityRoutes(app, prisma, visibleRooms) {
 
   app.post('/api/city/buildings/from-room', async (req, res) => {
     const { mapId } = res.locals
-    const { roomId, x, y } = req.body ?? {}
-    if (typeof roomId !== 'string' || !roomId || !isCoordinate(x) || !isCoordinate(y)) {
+    const { roomId, newRoomName, x, y } = req.body ?? {}
+    const creating = newRoomName !== undefined
+    const name = cleanName(newRoomName)
+    const validRoom = creating ? roomId === undefined && name && name.length <= MAX_NAME : typeof roomId === 'string' && roomId
+    if (!validRoom || !isCoordinate(x) || !isCoordinate(y)) {
       return res.status(400).json({ error: 'Geçersiz oda veya parsel.' })
     }
 
     const result = await prisma.$transaction(async tx => {
-      const rooms = await tx.room.findMany({
+      const draft = creating ? { id: `room-${randomUUID()}`, name, parentId: null } : null
+      const rooms = draft ? [draft] : await tx.room.findMany({
         where: visibleRooms,
         select: { id: true, name: true, parentId: true },
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
       })
-      const root = rooms.find(room => room.id === roomId)
+      const root = draft ?? rooms.find(room => room.id === roomId)
       if (!root) return { status: 404, error: 'Oda bulunamadı.' }
       const chunks = await tx.$queryRaw`SELECT "x", "y" FROM "CityChunk" WHERE "mapId" = ${mapId}`
       const buildings = await tx.$queryRaw`SELECT "id", "x", "y", "type" FROM "CityBuilding" WHERE "mapId" = ${mapId}`
       const plan = planCityRoomLayout(root, rooms, { x, y }, chunks, buildings)
       if (!plan) return { status: 409, error: 'Bu oda düzeni seçilen parsele sığmıyor. Başka bir boş parsel seç veya haritayı genişlet.' }
+
+      if (draft) {
+        await tx.room.create({ data: draft })
+        await tx.floor.create({ data: { roomId: draft.id, texture: defaultFloorTexture('room') } })
+      }
 
       const placed = plan.map(tile => ({ ...tile, id: tile.existingId ?? randomUUID(), name: tile.name.slice(0, MAX_NAME).trim() }))
       const created = placed.filter(tile => !tile.existingId)
