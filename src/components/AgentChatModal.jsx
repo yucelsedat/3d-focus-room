@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store/useStore'
 import { KodcuChat } from './KodcuChat'
 import { TerminalPanel } from './TerminalPanel'
+import { AgentReports } from './AgentReports'
 
 // Ajan sohbet pencereleri. Her ajan (tür + tile) kendi penceresini ve durumunu taşır;
 // aynı anda en çok biri açıktır, diğerleri ekranın altında küçültülmüş durur. Küçültülen
@@ -44,6 +45,12 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
   const { key, kind, targetId, minimized } = chat
   const floorAgent = kind === 'kodcu' || kind === 'roommemory'
   const agentIcon = kind === 'roommemory' ? '🧠' : '👤'
+  const report = kind === 'report'
+  const reportUnread = useStore(s => {
+    if (!report) return 0
+    const slash = String(targetId).indexOf('/')
+    return s.agentReportUnread[String(targetId).slice(0, slash)]?.[String(targetId).slice(slash + 1)] || 0
+  })
   const submitAgentIdea = useStore(s => s.submitAgentIdea)
   const close = useStore(s => s.closeAgentChat)
   const minimize = useStore(s => s.minimizeAgentChat)
@@ -130,15 +137,15 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
     position: 'fixed', zIndex: 2147483646, display: 'flex', flexDirection: 'column', overflow: 'hidden',
     color: '#e5e7eb', background: '#0b1220', border: '1px solid #334155', borderRadius: 12,
     boxShadow: '0 20px 70px #0009', fontFamily: 'system-ui, sans-serif',
-    width: kind === 'terminal' ? 'min(1080px, calc(100vw - 24px))' : floorAgent ? 'min(760px, calc(100vw - 24px))' : 'min(560px, calc(100vw - 28px))',
-    height: kind === 'terminal' ? 'min(720px, calc(100dvh - 24px))' : floorAgent ? 'calc(100dvh - 16px)' : 'min(460px, calc(100dvh - 28px))',
+    width: kind === 'terminal' ? 'min(1080px, calc(100vw - 24px))' : floorAgent || report ? 'min(760px, calc(100vw - 24px))' : 'min(560px, calc(100vw - 28px))',
+    height: kind === 'terminal' ? 'min(720px, calc(100dvh - 24px))' : floorAgent ? 'calc(100dvh - 16px)' : report ? 'min(720px, calc(100dvh - 24px))' : 'min(460px, calc(100dvh - 28px))',
     left: '50%', top: '50%', transform: 'translate(-50%, -50%)',
   }
 
   return (
     <>
       {minimized && (
-        <div data-agent-chat-ui style={{ ...shell, width: `min(${DOCK_W}px, calc(100vw - 24px))`, height: 36, ...(finished && floorAgent ? { animation: 'kodcu-chat-finished 900ms ease-in-out infinite' } : {}), ...(dockPosition
+        <div data-agent-chat-ui style={{ ...shell, width: `min(${DOCK_W}px, calc(100vw - 24px))`, height: 36, ...((finished && floorAgent) || reportUnread ? { animation: 'kodcu-chat-finished 900ms ease-in-out infinite' } : {}), ...(dockPosition
           ? { left: dockPosition.x, top: dockPosition.y, bottom: 'auto', transform: 'translateX(-50%)' }
           : { left: `calc(50% + ${slotOffset}px)`, top: 'auto', bottom: 14, transform: 'translateX(-50%)' }), borderRadius: 7 }}>
           <div onPointerDown={startDragging} onDoubleClick={() => restore(key)} style={{ height: 36, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6, padding: '0 6px 0 10px', background: '#111827', cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none' }}>
@@ -163,7 +170,7 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
           <span style={{ width: 8, height: 8, borderRadius: 99, background: busy ? '#fbbf24' : '#5eead4', boxShadow: `0 0 10px ${busy ? '#fbbf2488' : '#5eead488'}` }} />
           {floorAgent && <span aria-hidden="true" style={{ fontSize: 17 }}>{agentIcon}</span>}
           {kind === 'terminal' && <span aria-hidden="true" style={{ color: '#5eead4', font: '700 14px ui-monospace, monospace' }}>{'>_'}</span>}
-          <strong style={{ flex: 1, color: '#f1f5f9', font: '700 14px system-ui, sans-serif' }}>{kind === 'terminal' ? 'Terminal' : label}</strong>
+          <strong style={{ flex: 1, color: '#f1f5f9', font: '700 14px system-ui, sans-serif' }}>{kind === 'terminal' ? 'Terminal' : report ? `${label} · raporlar` : label}</strong>
           {floorAgent && (
             <>
               {kind === 'kodcu' && <button type="button" title="Terminali aç" aria-label="Terminali aç" onClick={() => openAgentChat('Terminal', targetId, 'terminal')} style={{ ...buttonStyle, width: 'auto', padding: '0 9px', border: '1px solid #334155', font: '700 12px ui-monospace, monospace' }}>{'>_'} Terminal</button>}
@@ -184,6 +191,8 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
           <KodcuChat mediaId={targetId} kind={kind} active={!minimized} onBusyChange={setBusy} settingsOpen={settingsOpen} settingsId={`kodcu-settings-${key}`} />
         ) : kind === 'terminal' ? (
           <TerminalPanel mediaId={targetId} />
+        ) : report ? (
+          <AgentReports target={String(targetId)} active={!minimized} />
         ) : (
           <>
             <div ref={scrollRef} style={{ flex: 1, overflowY: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>

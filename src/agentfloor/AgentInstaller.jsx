@@ -21,6 +21,17 @@ const tmpPresence = new THREE.Vector3()
 // Zemine konan, çağrılabilen ve konumu saklanan ajanlar (Kodcu, Room Memory).
 const FLOOR_AGENTS = new Set(['kodcu', 'roommemory'])
 
+// İsim etiketinin sağ üstündeki mavi iş sayacı (Kodcu turları / subagent görevleri).
+export function WorkCountBadge({ count }) {
+  if (!count) return null
+  return <div aria-label={`${count} iş tamamlandı`} style={{
+    position: 'absolute', top: -9, right: -11, minWidth: 20, height: 20, padding: '0 6px', boxSizing: 'border-box',
+    display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 999,
+    background: '#2563eb', color: '#fff', border: '2px solid rgba(10,12,18,0.9)',
+    font: '800 11px "DM Sans", system-ui, sans-serif', boxShadow: '0 2px 8px rgba(37,99,235,0.45)',
+  }}>{count}</div>
+}
+
 export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role = 'kurulumcu', chatKind = 'installer', standX = null, floorAnchor = false }) {
   // ROOMENV ilk sütunu 4 duvar birimi genişliğinde → varsayılan duruş sütunun merkezi.
   const tileX = standX ?? (-parseFloat(tileWidth) / 2 + 2)
@@ -43,6 +54,23 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
   const aimKey = `${chatKind}:${id}`
   const bubbleStatus = useStore(s => s.agentBubbleStatus[aimKey])
   const floorAgent = FLOOR_AGENTS.has(chatKind)
+  const workCount = useStore(s => chatKind === 'kodcu' ? s.agentWorkCounts[String(id)]?.[''] : undefined)
+  const sync = useStore(s => chatKind === 'kodcu' && s.roomSessionSync?.id === String(id) ? s.roomSessionSync.token : null)
+
+  // Sayılar SQLite'ta; açılışta ve her tur sonunda (modal ya da tile) yeniden okunur.
+  useEffect(() => {
+    if (chatKind !== 'kodcu') return undefined
+    let cancelled = false
+    fetch(`/api/roomsession/${id}/work-counts`)
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        if (cancelled || !data?.counts) return
+        useStore.getState().setAgentWorkCounts(String(id), data.counts)
+        useStore.getState().setAgentReportUnread(String(id), data.unread || {})
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [chatKind, id, sync])
 
   useEffect(() => {
     if (!floorAgent) return undefined
@@ -250,8 +278,8 @@ export default function AgentInstaller({ id, tileWidth, name = 'Kurulumcu', role
                 border: '1px solid #5eead466', borderRadius: 999,
                 boxShadow: '0 4px 14px rgba(0,0,0,0.35)', padding: '5px 12px',
                 font: '800 15px "DM Sans", system-ui, sans-serif', whiteSpace: 'nowrap',
-                userSelect: 'none',
-              }}>{name}</div>
+                userSelect: 'none', position: 'relative',
+              }}>{name}<WorkCountBadge count={workCount} /></div>
               {floorAgent && bubbleStatus && <div style={{ color: '#e2e8f0', background: 'rgba(10,12,18,0.9)', border: '1px solid #94a3b866', borderRadius: 999, padding: '3px 9px', font: '600 11px "DM Sans", system-ui, sans-serif', whiteSpace: 'nowrap', boxShadow: '0 3px 10px rgba(0,0,0,0.3)' }}>{bubbleStatus}</div>}
               </div>
             </Html>

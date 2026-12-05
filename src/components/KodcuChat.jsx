@@ -110,6 +110,15 @@ export function KodcuChat({ mediaId, kind = 'kodcu', active, onBusyChange, setti
 
   useEffect(() => { onBusyChange?.(streaming) }, [streaming, onBusyChange])
 
+  // Rapor penceresinden "Kodcu'ya sor": alıntıyı taslağa ekle, gönderme kullanıcıda.
+  const draftRequest = useStore(s => s.kodcuDraftRequest)
+  useEffect(() => {
+    if (kind !== 'kodcu' || draftRequest?.mediaId !== String(mediaId)) return
+    setDraft(current => current ? `${current}\n\n${draftRequest.text}` : draftRequest.text)
+    useStore.setState({ kodcuDraftRequest: null })
+    setTimeout(() => inputRef.current?.focus(), 30)
+  }, [draftRequest]) // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const el = scrollRef.current
     if (el) el.scrollTop = el.scrollHeight
@@ -121,6 +130,10 @@ export function KodcuChat({ mediaId, kind = 'kodcu', active, onBusyChange, setti
     if (ev.type === 'subagent_activity') setStatus(`profile:${mediaId}:${ev.profile}`, ev.label)
     if (ev.type === 'subagent_done') {
       useStore.getState().clearAgentBubbleStatus(`profile:${mediaId}:${ev.profile}`)
+      if (kind === 'kodcu' && ev.completed !== false) {
+        useStore.getState().bumpAgentWork(String(mediaId), ev.profile)
+        useStore.getState().bumpAgentReportUnread(String(mediaId), ev.profile)
+      }
       activeSubagentsRef.current.delete(ev.toolUseId)
     }
     if (ev.type === 'status') {
