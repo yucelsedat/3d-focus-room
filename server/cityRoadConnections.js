@@ -166,6 +166,7 @@ export function planRoadCleanupForDeletedRooms(tiles, removed, parents) {
     byRoom.set(tile.roomId, instances)
   }
 
+  const ownedRoads = new Set(tiles.filter(tile => tile.type === 'road' && !tile.diagramShared && tile.diagramParents.length).map(tile => tile.id))
   const candidates = new Set(tiles.filter(tile =>
     tile.type === 'road' && !tile.diagramShared && tile.diagramParents.length &&
       tile.diagramParents.every(id => removed.has(id))).map(tile => tile.id))
@@ -176,7 +177,9 @@ export function planRoadCleanupForDeletedRooms(tiles, removed, parents) {
       const parent = before.rooms.get(parentId)
       if (!parent || (!removed.has(parentId) && !removed.has(child.id))) continue
       if (!connected(before, parentId, child.id)) continue
-      for (const id of existingRoadPath(before, parent, child)) candidates.add(id)
+      for (const id of existingRoadPath(before, parent, child)) {
+        if (ownedRoads.has(id)) candidates.add(id)
+      }
     }
   }
 
@@ -234,7 +237,6 @@ export async function connectRoomsByRoad(tx, { parentId, childId }, tiles) {
   const child = tiles.find(tile => tile.id === childId)
   await tx.room.update({ where: { id: child.roomId }, data: { parentId: parent.roomId }, select: { id: true } })
   const previous = await pruneCityRoomParents(tx, child.roomId, parent.roomId, childId)
-  // A manually connected branch retains its chosen building type.
   await insertCityDiagramEdges(tx, [{ parentId, buildingId: childId, shared: true }])
   return [parentId, ...previous]
 }
@@ -266,14 +268,17 @@ export async function disconnectRoomsByRoad(tx, connections) {
 
 export async function syncRoadPaths(tx, tiles, parentIds) {
   const network = roadNetwork(tiles)
+  const potentiallyOrphaned = new Set()
   for (const parentId of new Set(parentIds)) {
     const parent = network.rooms.get(parentId)
     if (!parent) continue
-    const oldRoads = new Set(tiles.filter(tile => tile.type === 'road' && tile.diagramParents.includes(parentId)).map(tile => tile.id))
+    const oldRoads = new Map(tiles.filter(tile => tile.type === 'road' && tile.diagramParents.includes(parentId))
+      .map(tile => [tile.id, tile]))
     const children = [...network.rooms.values()].filter(tile => tile.diagramParents.includes(parentId))
     const paths = new Set(children.flatMap(child => existingRoadPath(network, parent, child)))
-    for (const roadId of oldRoads) {
+    for (const [roadId, road] of oldRoads) {
       if (!paths.has(roadId)) {
+        if (!road.diagramShared) potentiallyOrphaned.add(roadId)
         await tx.$executeRaw`
           DELETE FROM "CityRoomDiagramEdge" WHERE "parentId" = ${parentId} AND "buildingId" = ${roadId}
         `
@@ -281,5 +286,11 @@ export async function syncRoadPaths(tx, tiles, parentIds) {
     }
     await insertCityDiagramEdges(tx, [...paths].filter(id => !oldRoads.has(id))
       .map(buildingId => ({ parentId, buildingId, shared: true })))
+  }
+  for (const roadId of potentiallyOrphaned) {
+    await tx.$executeRaw`
+      DELETE FROM "CityBuilding" WHERE "id" = ${roadId} AND "type" = 'road'
+        AND NOT EXISTS (SELECT 1 FROM "CityRoomDiagramEdge" WHERE "buildingId" = ${roadId})
+    `
   }
 }

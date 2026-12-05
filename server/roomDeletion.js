@@ -1,4 +1,4 @@
-import { removeCityPlacementsForRooms } from './city.js'
+import { readCityBuildings, removeCityPlacementsForRooms } from './city.js'
 
 async function collectDescendants(tx, rootId) {
   const rooms = await tx.room.findMany({ select: { id: true, parentId: true } })
@@ -37,8 +37,9 @@ export async function deleteRooms(tx, id, { cascade, protectedIds }) {
     where: { roomId: { in: deletedIds } },
     select: { id: true, roomId: true, type: true, url: true, content: true },
   })
-  const cityBuildings = await removeCityPlacementsForRooms(tx, deletedIds)
+  await removeCityPlacementsForRooms(tx, deletedIds)
   // Children outside the deletion set remain rooms. The Room foreign key clears their parent.
   await tx.room.deleteMany({ where: { id: { in: deletedIds } } })
+  const cityBuildings = await readCityBuildings(tx, 'default')
   return { deletedIds, cityBuildings, mediaItems }
 }

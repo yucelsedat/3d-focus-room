@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Text } from '@astryxdesign/core/Text'
 import { CITY_TYPES } from './model.js'
 
 import { useCityRooms } from './useCityRooms.js'
@@ -6,7 +7,8 @@ import { useCityRooms } from './useCityRooms.js'
 export default function BuildingDialog({ building, busy, onClose, onSave, onRemove, onDeleteRoom, onEnter }) {
   const dialog = useRef(null)
   const { rooms, error: roomError } = useCityRooms()
-  const [name, setName] = useState(building.name)
+  const [draftName, setDraftName] = useState(null)
+  const name = draftName ?? building.name
   const [roomId, setRoomId] = useState(building.roomId ?? '')
   const [saveError, setSaveError] = useState('')
   const [deleteScope, setDeleteScope] = useState(null)
@@ -83,6 +85,10 @@ export default function BuildingDialog({ building, busy, onClose, onSave, onRemo
               ? `“${building.roomName ?? building.name}” ve tüm alt odaları, içerikleriyle birlikte Focus Room’dan kalıcı olarak silinecek.`
               : `“${building.roomName ?? building.name}” ve içeriği Focus Room’dan kalıcı olarak silinecek. Alt odalar korunacak.`}
           </p>
+          {building.parentRoomName && <Text className="city-placement-note">Üst oda · {building.parentRoomName}</Text>}
+          {building.peerRooms?.length > 0 && (
+            <Text className="city-placement-note">Bağlantı kapıları · {building.peerRooms.join(', ')}</Text>
+          )}
           {saveError && <p className="city-dialog-error" role="alert">{saveError}</p>}
           <footer>
             <button type="button" autoFocus disabled={busy} onClick={cancelDelete}>Vazgeç</button>
@@ -97,7 +103,7 @@ export default function BuildingDialog({ building, busy, onClose, onSave, onRemo
           </header>
 
           <label>Yapı adı
-            <input name="name" required maxLength={60} value={name} onChange={event => setName(event.target.value)} disabled={busy} />
+            <input name="name" required maxLength={60} value={name} onChange={event => setDraftName(event.target.value)} disabled={busy} />
           </label>
           <label>Oda bağla
             <select value={linkedRoom?.id ?? ''} disabled={busy || !rooms} onChange={event => setRoomId(event.target.value)}>
@@ -105,6 +111,10 @@ export default function BuildingDialog({ building, busy, onClose, onSave, onRemo
               {rooms?.map(room => <option value={room.id} key={room.id}>{room.name}</option>)}
             </select>
           </label>
+          {building.parentRoomName && <Text className="city-placement-note">Üst oda · {building.parentRoomName}</Text>}
+          {building.peerRooms?.length > 0 && (
+            <Text className="city-placement-note">Bağlantı kapıları · {building.peerRooms.join(', ')}</Text>
+          )}
           {saveError && <p className="city-dialog-error" role="alert">{saveError}</p>}
           <p className="city-placement-note">Haritadan kaldırma, bu yapı ve alt odalarının City yerleşimini kaldırır. Odalar ve içerikleri korunur.</p>
           <footer>

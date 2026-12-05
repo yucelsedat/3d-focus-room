@@ -248,7 +248,17 @@ model ShelfBoardNote {
   createdAt DateTime @default(now())
 }
 
+model CityMap {
+  id        String   @id
+  name      String
+  createdAt DateTime @default(now())
+  buildings CityBuilding[]
+  chunks    CityChunk[]
+}
+
 model CityBuilding {
+  mapId String
+  map   CityMap @relation(fields: [mapId], references: [id], onDelete: Cascade)
   id   String @id
   x    Int
   y    Int
@@ -258,14 +268,16 @@ model CityBuilding {
   diagramChildren CityRoomDiagramEdge[] @relation("CityDiagramParent")
   diagramParents CityRoomDiagramEdge[] @relation("CityDiagramChild")
 
-  @@unique([x, y])
+  @@unique([mapId, x, y])
 }
 
 model CityChunk {
+  mapId String
+  map   CityMap @relation(fields: [mapId], references: [id], onDelete: Cascade)
   x Int
   y Int
 
-  @@id([x, y])
+  @@id([mapId, x, y])
 }
 
 model CityBuildingRoom {

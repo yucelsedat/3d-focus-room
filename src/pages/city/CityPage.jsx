@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { HandDrawing } from '../library/notebook/HandIcon.jsx'
 import BuildingDialog from './BuildingDialog.jsx'
 import CityMap from './CityMap.jsx'
+import CityMapMenu from './CityMapMenu.jsx'
 import RoadConnectionDialog from './RoadConnectionDialog.jsx'
 import RoomPlacementDialog from './RoomPlacementDialog.jsx'
 import { CITY_SIZE, CITY_TYPES, canLinkRoom, tileKey } from './model.js'
@@ -48,6 +49,48 @@ async function apiRequest(path, method = 'GET', data, signal) {
 const cityRequest = (path, ...options) => apiRequest('/city' + path, ...options)
 
 export default function CityPage() {
+  const [params, setParams] = useSearchParams()
+  const [maps, setMaps] = useState(null)
+  const [mapError, setMapError] = useState('')
+  const [mapLoadVersion, setMapLoadVersion] = useState(0)
+  const activeMap = maps?.find(map => map.id === params.get('map')) ?? maps?.[0]
+
+  useEffect(() => {
+    const controller = new AbortController()
+    cityRequest('/maps', 'GET', undefined, controller.signal)
+      .then(result => {
+        if (!controller.signal.aborted) {
+          setMaps(result)
+          setMapError('')
+        }
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) setMapError(error.message)
+      })
+    return () => controller.abort()
+  }, [mapLoadVersion])
+
+  function selectMap(id) {
+    setParams(current => {
+      const next = new URLSearchParams(current)
+      if (id && id !== 'default') next.set('map', id)
+      else next.delete('map')
+      return next
+    })
+  }
+
+  return (
+    <CityEditor key={activeMap?.id} map={activeMap} mapError={mapError}
+      mapMenu={busy => <CityMapMenu maps={maps} activeMap={activeMap} busy={busy}
+        loadError={mapError} reload={() => setMapLoadVersion(value => value + 1)}
+        request={cityRequest} onChange={setMaps} onSelect={selectMap} />} />
+  )
+}
+
+function CityEditor({ map, mapError, mapMenu }) {
+  const mapId = map?.id
+  const mapRequest = useCallback((path, ...options) =>
+    cityRequest(path + '?mapId=' + encodeURIComponent(mapId), ...options), [mapId])
   const navigate = useNavigate()
   const [dialogBuildingId, setDialogBuildingId] = useState(null)
   const [choosingRoom, setChoosingRoom] = useState(false)
@@ -65,20 +108,49 @@ export default function CityPage() {
   const [error, setError] = useState('')
   const [loadVersion, setLoadVersion] = useState(0)
   const mutation = useRef(false)
+  const mutationVersion = useRef(0)
 
   useEffect(() => {
+    if (!mapId) return
     const controller = new AbortController()
-    Promise.all(['/buildings', '/chunks'].map(path => cityRequest(path, 'GET', undefined, controller.signal)))
-      .then(([savedBuildings, savedChunks]) => {
-        if (controller.signal.aborted) return
-        setBuildings(savedBuildings)
-        setChunks(savedChunks)
-      })
-      .catch(err => {
-        if (!controller.signal.aborted) setError(err.message)
-      })
-    return () => controller.abort()
-  }, [loadVersion])
+    let loading = false
+    let initialized = false
+
+    async function refresh() {
+      if (loading || mutation.current || document.hidden) return
+      loading = true
+      const version = mutationVersion.current
+      try {
+        const [savedBuildings, savedChunks] = await Promise.all(
+          ['/buildings', '/chunks'].map(path => mapRequest(path, 'GET', undefined, controller.signal)),
+        )
+        if (controller.signal.aborted || version !== mutationVersion.current) return
+        if (!initialized) setError('')
+        initialized = true
+        setBuildings(current => JSON.stringify(current) === JSON.stringify(savedBuildings) ? current : savedBuildings)
+        setChunks(current => JSON.stringify(current) === JSON.stringify(savedChunks) ? current : savedChunks)
+      } catch (failure) {
+        if (!controller.signal.aborted && !initialized) setError(failure.message)
+      } finally {
+        loading = false
+      }
+    }
+
+    function onVisibilityChange() {
+      if (!document.hidden) void refresh()
+    }
+
+    void refresh()
+    const interval = window.setInterval(refresh, 5000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      controller.abort()
+      window.clearInterval(interval)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [loadVersion, mapId, mapRequest])
 
   const chooseTool = useCallback(value => {
     setRotationTargetId(null)
@@ -93,7 +165,7 @@ export default function CityPage() {
     if (!buildings || busy || choosingRoom || dialogBuildingId || roadPrompt) return
     function onKeyDown(event) {
       if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
-        event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return
+        event.target.closest?.('input, textarea, select, dialog, [role="menu"], [contenteditable="true"]')) return
       const entry = TOOLS[Number(event.key) - 1]
       if (!entry) return
       event.preventDefault()
@@ -121,6 +193,7 @@ export default function CityPage() {
   async function save(action) {
     if (!buildings || mutation.current) return
     mutation.current = true
+    mutationVersion.current += 1
     setBusy(true)
     setError('')
     try {
@@ -136,7 +209,7 @@ export default function CityPage() {
   async function changeRoad(request, confirmation) {
     try {
       const data = confirmation ? { ...request.data, ...confirmation } : request.data
-      const result = await cityRequest(request.path, request.method, data)
+      const result = await mapRequest(request.path, request.method, data)
       if (result?.buildings) setBuildings(result.buildings)
       else if (request.method === 'POST') setBuildings(current => [...current, result])
       setRoadPrompt(null)
@@ -162,7 +235,7 @@ export default function CityPage() {
     if (roomMode) {
       if (existing) return
       void save(async () => {
-        const result = await cityRequest('/buildings/from-room', 'POST', { x, y, roomId: placementRoom.id })
+        const result = await mapRequest('/buildings/from-room', 'POST', { x, y, roomId: placementRoom.id })
         setBuildings(result.buildings)
         setTool('select')
       })
@@ -178,7 +251,7 @@ export default function CityPage() {
       return
     }
     void save(async () => {
-      const building = await cityRequest('/buildings', 'POST', { x, y, type: tool })
+      const building = await mapRequest('/buildings', 'POST', { x, y, type: tool })
       setBuildings(current => [...current, building])
     })
   }
@@ -196,7 +269,7 @@ export default function CityPage() {
 
   function moveBuilding(building, x, y) {
     void save(async () => {
-      const position = await cityRequest('/buildings/' + building.id + '/location', 'PATCH', { x, y })
+      const position = await mapRequest('/buildings/' + building.id + '/location', 'PATCH', { x, y })
       setBuildings(position.buildings)
       setPlot([position.x, position.y])
     })
@@ -204,7 +277,7 @@ export default function CityPage() {
 
   function rotateBuilding(building, turn) {
     void save(async () => {
-      const result = await cityRequest('/buildings/' + building.id + '/rotation', 'PATCH', { turn })
+      const result = await mapRequest('/buildings/' + building.id + '/rotation', 'PATCH', { turn })
       setBuildings(result.buildings)
     })
   }
@@ -222,7 +295,7 @@ export default function CityPage() {
 
   function expand(x, y) {
     void save(async () => {
-      const chunk = await cityRequest('/chunks', 'POST', { x, y })
+      const chunk = await mapRequest('/chunks', 'POST', { x, y })
       setChunks(current => [...current, chunk])
       setPlot([x * CITY_SIZE + 5, y * CITY_SIZE + 5])
       resetView()
@@ -232,6 +305,7 @@ export default function CityPage() {
   async function commitBuildingChange(action) {
     if (mutation.current) throw new Error('Başka bir şehir işlemi sürüyor.')
     mutation.current = true
+    mutationVersion.current += 1
     setBusy(true)
     try {
       await action()
@@ -243,14 +317,14 @@ export default function CityPage() {
 
   function saveBuilding(id, settings) {
     return commitBuildingChange(async () => {
-      const building = await cityRequest('/buildings/' + id, 'PATCH', settings)
+      const building = await mapRequest('/buildings/' + id, 'PATCH', settings)
       setBuildings(current => current.map(item => item.id === building.id ? { ...item, ...building } : item))
     })
   }
 
   function removeBuildingBranch(id) {
     return commitBuildingChange(async () => {
-      const result = await cityRequest('/buildings/' + id + '/branch', 'DELETE')
+      const result = await mapRequest('/buildings/' + id + '/branch', 'DELETE')
       setBuildings(result.buildings)
     })
   }
@@ -258,11 +332,11 @@ export default function CityPage() {
   function deleteLinkedRoom(id, cascade) {
     return commitBuildingChange(async () => {
       const result = await apiRequest('/rooms/' + encodeURIComponent(id) + '?cascade=' + cascade, 'DELETE')
-      if (result.cityBuildings) setBuildings(result.cityBuildings)
       if (result.deletedIds.includes(localStorage.getItem('lastRoomId'))) {
         localStorage.removeItem('lastRoomId')
         localStorage.removeItem('lastRoomName')
       }
+      setBuildings(await mapRequest('/buildings'))
     })
   }
 
@@ -278,7 +352,7 @@ export default function CityPage() {
       return
     }
     void save(async () => {
-      await cityRequest('/buildings/' + selected.id, 'DELETE')
+      await mapRequest('/buildings/' + selected.id, 'DELETE')
       setBuildings(current => current.filter(item => item.id !== selected.id).map(item =>
         item.diagramParents?.includes(selected.id)
           ? { ...item, diagramParents: item.diagramParents.filter(parentId => parentId !== selected.id) }
@@ -291,11 +365,14 @@ export default function CityPage() {
       <header className="city-header">
         <h1><Link to="/" className="city-home" aria-current="page">City</Link></h1>
         <nav className="city-nav" aria-label="Ana menü">
+          {mapMenu(busy)}
           {NAV_ITEMS.map(([path, label]) => <Link key={path} to={path}>{label}</Link>)}
         </nav>
         <div className="city-header-actions">
-          <span className="city-status" role="status" data-state={error ? 'error' : buildings ? 'ready' : 'loading'}>
-            {busy ? 'Kaydediliyor…' : error ? 'İşlem tamamlanamadı' : buildings ? 'Şehir güncel' : 'Şehir yükleniyor…'}
+          <span className="city-status" role="status" data-state={error || mapError ? 'error' : buildings ? 'ready' : 'loading'}>
+            <span className="city-status-label" title={map?.name}>
+              {busy ? 'Kaydediliyor…' : error || mapError ? 'İşlem tamamlanamadı' : buildings ? map.name : 'Şehir yükleniyor…'}
+            </span>
           </span>
         </div>
       </header>
@@ -309,14 +386,14 @@ export default function CityPage() {
             rotationTarget={moveMode && selected?.id === rotationTargetId ? selected : null} onRotate={rotateBuilding}
             roadMode={roadMode} onBuildRoads={buildRoadStroke} />
           <div className="city-board-bottom">
-            {error && (
+            {(error || mapError) && (
               <div className="city-error">
-                <p role="alert">{error}</p>
-                <button type="button" onClick={() => {
+                <p role="alert">{error || mapError}</p>
+                {error && <button type="button" onClick={() => {
                   setError('')
                   setBuildings(null)
                   setLoadVersion(value => value + 1)
-                }}>Şehri yeniden yükle</button>
+                }}>Şehri yeniden yükle</button>}
               </div>
             )}
             <div className="city-map-controls">
@@ -332,7 +409,7 @@ export default function CityPage() {
               )}
               {buildings?.length === 0 && (
                 <button className="city-starter" type="button" disabled={busy}
-                  onClick={() => void save(async () => setBuildings(await cityRequest('/buildings/starter', 'POST')))}>
+                  onClick={() => void save(async () => setBuildings(await mapRequest('/buildings/starter', 'POST')))}>
                   Başlangıç mahallesi kur
                 </button>
               )}
