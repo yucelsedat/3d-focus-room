@@ -279,6 +279,77 @@ async function ensureAgentPositionTable() {
     "z" REAL NOT NULL,
     CONSTRAINT "AgentPosition_mediaId_fkey" FOREIGN KEY ("mediaId") REFERENCES "Media" ("id") ON DELETE CASCADE ON UPDATE CASCADE
   )`)
+  await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "AgentWorkCount" (
+    "mediaId" BIGINT NOT NULL,
+    "agent" TEXT NOT NULL,
+    "count" INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY ("mediaId", "agent"),
+    CONSTRAINT "AgentWorkCount_mediaId_fkey" FOREIGN KEY ("mediaId") REFERENCES "Media" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+  )`)
+  await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "AgentReport" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "mediaId" BIGINT NOT NULL,
+    "agent" TEXT NOT NULL,
+    "task" TEXT NOT NULL DEFAULT '',
+    "content" TEXT NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "readAt" DATETIME,
+    CONSTRAINT "AgentReport_mediaId_fkey" FOREIGN KEY ("mediaId") REFERENCES "Media" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+  )`)
+  await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "AgentReport_mediaId_agent_idx" ON "AgentReport" ("mediaId", "agent")`)
+}
+
+// Kodcu (roomsession oturumu) işi: agent '' = Kodcu'nun tamamladığı tur, aksi halde
+// bitirdiği subagent görevinin profil adı. Raw SQL: üretilmiş Prisma istemcisine bağımlı değil.
+function bumpAgentWork(sessionKey, agent) {
+  const [tile, mediaId] = sessionKey.split(':')
+  if (tile !== 'roomsession' || !/^\d+$/.test(mediaId || '')) return
+  prisma.$executeRaw`INSERT INTO "AgentWorkCount" ("mediaId", "agent", "count") VALUES (${BigInt(mediaId)}, ${agent}, 1)
+    ON CONFLICT ("mediaId", "agent") DO UPDATE SET "count" = "count" + 1`
+    .catch(e => console.error('[work-count]', e.message))
+}
+
+// Arka plan subagent'ı (Agent run_in_background): rapor, task_notification'ın output_file'ındaki
+// (subagent'ın jsonl kaydı) son asistan metnidir. summary yalnız 'Agent "x" finished' der.
+async function finalAgentText(outputFile) {
+  try {
+    const lines = (await fs.promises.readFile(outputFile, 'utf8')).trim().split('\n')
+    for (let i = lines.length - 1; i >= 0; i--) {
+      let ev
+      try { ev = JSON.parse(lines[i]) } catch { continue }
+      if (ev.type !== 'assistant') continue
+      const text = (ev.message?.content || []).filter(part => part?.type === 'text').map(part => part.text).join('\n\n').trim()
+      if (text) return text
+    }
+  } catch {}
+  return ''
+}
+
+// Agent aracı arka planda başlatılınca hemen bu yer tutucu döner; iş task_notification ile biter.
+// shortcut: metin eşleşmesi, CLI yer tutucu metnini değiştirirse tool_use_result.status'a geç.
+const isAsyncAgentLaunch = (content) => {
+  const text = typeof content === 'string' ? content : Array.isArray(content) ? content.map(part => part?.text || '').join('') : ''
+  return text.startsWith('Async agent launched')
+}
+
+const REPORT_MAX_CHARS = 20000
+const REPORTS_KEPT = 30
+
+// Subagent'ın Kodcu'ya döndürdüğü rapor (Task tool_result) — kullanıcı da okusun diye saklanır.
+// Ek token yok: metin zaten üretilmiş. Profil başına son REPORTS_KEPT rapor kalır.
+function saveAgentReport(sessionKey, agent, task, content) {
+  const [tile, mediaId] = sessionKey.split(':')
+  if (tile !== 'roomsession' || !/^\d+$/.test(mediaId || '')) return
+  const text = (typeof content === 'string' ? content : Array.isArray(content)
+    ? content.filter(part => part?.type === 'text').map(part => part.text).join('\n\n')
+    : '').trim()
+  if (!text) return
+  const id = BigInt(mediaId)
+  const body = text.length > REPORT_MAX_CHARS ? `${text.slice(0, REPORT_MAX_CHARS)}\n\n… (rapor kısaltıldı)` : text
+  prisma.$executeRaw`INSERT INTO "AgentReport" ("mediaId", "agent", "task", "content") VALUES (${id}, ${agent}, ${String(task || '').slice(0, 300)}, ${body})`
+    .then(() => prisma.$executeRaw`DELETE FROM "AgentReport" WHERE "mediaId" = ${id} AND "agent" = ${agent}
+      AND "id" NOT IN (SELECT "id" FROM "AgentReport" WHERE "mediaId" = ${id} AND "agent" = ${agent} ORDER BY "id" DESC LIMIT ${REPORTS_KEPT})`)
+    .catch(e => console.error('[agent-report]', e.message))
 }
 
 // ─── Multer ───────────────────────────────────────────────────────────────────
@@ -2593,6 +2664,7 @@ class PersistentSession {
     this.status = 'idle'                     // Faz E: idle | running | input_needed | error (frontend rozeti)
     this.pendingAction = null                // Faz E: input_needed'da ne beklendiği { kind, toolUseId, toolName? }
     this._subagentTasks = new Map()           // Task toolUseId → subagent profili; yalnız güvenli lifecycle sinyali SSE'ye çıkar
+    this._subagentTaskTitles = new Map()      // Task toolUseId → Kodcu'nun verdiği görevin kısa adı (rapor başlığı)
   }
 
   // Faz E: durum makinesi. Değişimde SSE'ye {type:'status'} yaz — frontend
@@ -2605,6 +2677,22 @@ class PersistentSession {
     this.pendingAction = pendingAction
     if (this.sink) {
       try { this.sink.write(sseLine({ type: 'status', status, pendingAction })) } catch {}
+    }
+  }
+
+  // Subagent görevi bitti (ön planda: tool_result; arka planda: task_notification).
+  // Yalnız başarıyla bitenler sayılır ve raporlanır; SSE her durumda baloncuğu kapatır.
+  _finishSubagent(toolUseId, completed, reportPromise) {
+    const profile = this._subagentTasks.get(toolUseId)
+    const task = this._subagentTaskTitles.get(toolUseId)
+    this._subagentTasks.delete(toolUseId)
+    this._subagentTaskTitles.delete(toolUseId)
+    if (completed) {
+      bumpAgentWork(this.key, profile)
+      reportPromise.then(content => saveAgentReport(this.key, profile, task, content))
+    }
+    if (this.sink) {
+      try { this.sink.write(sseLine({ type: 'subagent_done', toolUseId, profile, completed })) } catch {}
     }
   }
 
@@ -2702,6 +2790,7 @@ class PersistentSession {
       for (const block of ev.message?.content || []) {
         if (block?.type === 'tool_use' && ['Task', 'Agent'].includes(block.name) && typeof block.input?.subagent_type === 'string') {
           this._subagentTasks.set(block.id, block.input.subagent_type)
+          this._subagentTaskTitles.set(block.id, block.input.description || String(block.input.prompt || '').slice(0, 120))
         }
       }
     }
@@ -2709,12 +2798,13 @@ class PersistentSession {
       for (const block of ev.message?.content || []) {
         if (block?.type !== 'tool_result') continue
         const profile = this._subagentTasks.get(block.tool_use_id)
-        if (!profile) continue
-        this._subagentTasks.delete(block.tool_use_id)
-        if (this.sink) {
-          try { this.sink.write(sseLine({ type: 'subagent_done', toolUseId: block.tool_use_id, profile })) } catch {}
-        }
+        if (!profile || isAsyncAgentLaunch(block.content)) continue
+        this._finishSubagent(block.tool_use_id, !block.is_error, Promise.resolve(block.content))
       }
+    }
+    if (ev.type === 'system' && ev.subtype === 'task_notification' && this._subagentTasks.has(ev.tool_use_id)) {
+      const completed = ev.status === 'completed'
+      this._finishSubagent(ev.tool_use_id, completed, completed ? finalAgentText(ev.output_file).then(text => text || ev.summary) : null)
     }
     if (ev.type === 'assistant' && ev.parent_tool_use_id && this._subagentTasks.has(ev.parent_tool_use_id) && this.sink) {
       const tools = (ev.message?.content || []).filter(block => block?.type === 'tool_use')
@@ -2745,6 +2835,7 @@ class PersistentSession {
       try { this.sink.write(sseLine(ev)) } catch {}
     }
     if (ev.type === 'result') {
+      if (ev.subtype === 'success' && !ev.is_error) bumpAgentWork(this.key, '')
       if (ev.usage) {
         this.turnCount += 1
         recordGlobalUsage(this.key.split(':')[0], quotaRec)
@@ -4055,6 +4146,44 @@ app.put('/api/roomsession/:mediaId/agent-position', async (req, res) => {
       create: { mediaId, x: position[0], y: position[1], z: position[2] },
       update: { x: position[0], y: position[1], z: position[2] },
     })
+    res.json({ ok: true })
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
+app.get('/api/roomsession/:mediaId/work-counts', async (req, res) => {
+  try {
+    if (!/^\d+$/.test(req.params.mediaId)) return res.status(400).json({ error: 'Geçersiz ajan' })
+    const mediaId = BigInt(req.params.mediaId)
+    const rows = await prisma.$queryRaw`SELECT "agent", "count" FROM "AgentWorkCount" WHERE "mediaId" = ${mediaId}`
+    const unread = await prisma.$queryRaw`SELECT "agent", COUNT(*) AS "n" FROM "AgentReport" WHERE "mediaId" = ${mediaId} AND "readAt" IS NULL GROUP BY "agent"`
+    res.json({
+      counts: Object.fromEntries(rows.map(row => [row.agent, Number(row.count)])),
+      unread: Object.fromEntries(unread.map(row => [row.agent, Number(row.n)])),
+    })
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
+app.get('/api/roomsession/:mediaId/reports', async (req, res) => {
+  try {
+    const agent = req.query.agent
+    if (!/^\d+$/.test(req.params.mediaId) || typeof agent !== 'string' || !agent) return res.status(400).json({ error: 'Geçersiz ajan' })
+    const rows = await prisma.$queryRaw`SELECT "id", "task", "content", "createdAt", "readAt" FROM "AgentReport"
+      WHERE "mediaId" = ${BigInt(req.params.mediaId)} AND "agent" = ${agent} ORDER BY "id" DESC`
+    res.json({ reports: rows.map(row => ({ id: Number(row.id), task: row.task, content: row.content, createdAt: row.createdAt, read: row.readAt != null })) })
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
+app.post('/api/roomsession/:mediaId/reports/read', async (req, res) => {
+  try {
+    const agent = req.body?.agent
+    if (!/^\d+$/.test(req.params.mediaId) || typeof agent !== 'string' || !agent) return res.status(400).json({ error: 'Geçersiz ajan' })
+    await prisma.$executeRaw`UPDATE "AgentReport" SET "readAt" = CURRENT_TIMESTAMP WHERE "mediaId" = ${BigInt(req.params.mediaId)} AND "agent" = ${agent} AND "readAt" IS NULL`
     res.json({ ok: true })
   } catch (err) {
     res.status(500).json({ error: err.message })

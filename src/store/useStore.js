@@ -46,6 +46,9 @@ export const useStore = create((set) => ({
   agentSummonRequest: null, // { key, token } — küçültülmüş Kodcu penceresinden agent çağırma
   agentPresence: {}, // sahnedeki Kodcu konumu (yalnızca diğer ajanların yanına yürümek için)
   agentBubbleStatus: {}, // 3D ajan etiketlerinin altındaki kısa çalışma durumu
+  agentWorkCounts: {}, // Kodcu mediaId → { '': Kodcu turları, profil: subagent görevleri } (SQLite'tan)
+  agentReportUnread: {}, // Kodcu mediaId → { profil: okunmamış subagent raporu sayısı }
+  kodcuDraftRequest: null, // { mediaId, text, token } — rapor penceresinden "Kodcu'ya sor" alıntısı
   agentWorldPositions: readAgentWorldPositions(), // Kodcu'nun son çağrıldığı konum; yenilemede de korunur
   aimedAgent: null, // fare kilitliyken nişangâhın üstünde olduğu ajan ('tür:tile') → Crosshair el simgesi
   roomSessionSync: null,      // { id, source: 'tile'|'modal', token } — modal/tile aynı oturumun geçmişini tazelesin
@@ -108,6 +111,21 @@ export const useStore = create((set) => ({
   setAgentBubbleStatus: (key, label) => set((state) => (
     state.agentBubbleStatus[key] === label ? state : { agentBubbleStatus: { ...state.agentBubbleStatus, [key]: label } }
   )),
+  setAgentWorkCounts: (mediaId, counts) => set((state) => ({ agentWorkCounts: { ...state.agentWorkCounts, [mediaId]: counts } })),
+  setAgentReportUnread: (mediaId, unread) => set((state) => ({ agentReportUnread: { ...state.agentReportUnread, [mediaId]: unread } })),
+  bumpAgentReportUnread: (mediaId, agent) => set((state) => {
+    const unread = state.agentReportUnread[mediaId] || {}
+    return { agentReportUnread: { ...state.agentReportUnread, [mediaId]: { ...unread, [agent]: (unread[agent] || 0) + 1 } } }
+  }),
+  clearAgentReportUnread: (mediaId, agent) => set((state) => {
+    if (!state.agentReportUnread[mediaId]?.[agent]) return state
+    return { agentReportUnread: { ...state.agentReportUnread, [mediaId]: { ...state.agentReportUnread[mediaId], [agent]: 0 } } }
+  }),
+  requestKodcuDraft: (mediaId, text) => set({ kodcuDraftRequest: { mediaId: String(mediaId), text, token: Date.now() + Math.random() } }),
+  bumpAgentWork: (mediaId, agent) => set((state) => {
+    const counts = state.agentWorkCounts[mediaId] || {}
+    return { agentWorkCounts: { ...state.agentWorkCounts, [mediaId]: { ...counts, [agent]: (counts[agent] || 0) + 1 } } }
+  }),
   clearAgentBubbleStatus: (key) => set((state) => {
     if (!(key in state.agentBubbleStatus)) return state
     const agentBubbleStatus = { ...state.agentBubbleStatus }

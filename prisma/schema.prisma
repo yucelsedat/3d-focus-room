@@ -49,6 +49,8 @@ model Media {
   syncGroupId String?
   room     Room    @relation(fields: [roomId], references: [id], onDelete: Cascade)
   agentPosition AgentPosition?
+  agentWorkCounts AgentWorkCount[]
+  agentReports  AgentReport[]
 
   @@index([syncGroupId])
 }
@@ -59,6 +61,30 @@ model AgentPosition {
   y       Float
   z       Float
   media   Media  @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+}
+
+// Kodcu (agent = '') ve subagent profillerinin (agent = profil adı) tamamladığı iş sayısı.
+model AgentWorkCount {
+  mediaId BigInt
+  agent   String
+  count   Int    @default(0)
+  media   Media  @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@id([mediaId, agent])
+}
+
+// Subagent'ın Kodcu'ya döndürdüğü rapor; kullanıcı 3D'de subagent'a tıklayınca okur.
+model AgentReport {
+  id        Int       @id @default(autoincrement())
+  mediaId   BigInt
+  agent     String
+  task      String    @default("")
+  content   String
+  createdAt DateTime  @default(now())
+  readAt    DateTime?
+  media     Media     @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@index([mediaId, agent])
 }
 
 model Door {

@@ -4,6 +4,7 @@ import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { Character } from './Character'
 import { useStore } from '../store/useStore'
+import { WorkCountBadge } from './AgentInstaller'
 
 const SCALE = 1.45
 const point = new THREE.Vector3()
@@ -13,18 +14,24 @@ const target = new THREE.Vector3()
 const kodcuPoint = new THREE.Vector3()
 const right = new THREE.Vector3()
 const localPlayer = new THREE.Vector3()
+const UNREAD_KEYFRAMES = '@keyframes agent-report-unread { 0%,100% { box-shadow: 0 0 0 0 #3b82f600; border-color: #5eead466; } 50% { box-shadow: 0 0 16px 4px #3b82f6cc; border-color: #60a5fa; } }'
+const raycaster = new THREE.Raycaster()
+const ndc = new THREE.Vector2()
 
 // Kaydedilmiş profil ajanlarını Agent Setups sütununun önünden Kodcu'nun sağına
 // yürütür ve Kodcu hareket ettikçe aradaki konumu korur.
 export default function AgentProfileArrival({ tileWidth, roomEnvId, companions = [] }) {
   const scene = useThree(state => state.scene)
   const camera = useThree(state => state.camera)
+  const canvas = useThree(state => state.gl.domElement)
   const probeRef = useRef()
   const rootRef = useRef()
   const arrivalsRef = useRef(new Map())
   const tagsRef = useRef({})
   const [arrivals, setArrivals] = useState([])
   const bubbleStatuses = useStore(s => s.agentBubbleStatus)
+  const workCounts = useStore(s => s.agentWorkCounts)
+  const reportUnread = useStore(s => s.agentReportUnread)
   const sideMigrationRef = useRef(false)
   const desired = companions.filter(agent => String(agent.roomEnvId) === String(roomEnvId))
 
@@ -32,6 +39,50 @@ export default function AgentProfileArrival({ tileWidth, roomEnvId, companions =
     for (const { character } of arrivalsRef.current.values()) character.dispose()
     arrivalsRef.current.clear()
   }, [])
+
+  // Subagent'a tıklayınca rapor penceresi. Kodcu gibi belge yakalamasında raycast:
+  // tile'ların Html katmanı canvas'ın üstünde kalabilir; kilitliyken nişangâh = ekran merkezi.
+  useEffect(() => {
+    if (!canvas) return undefined
+    const hitAgent = (event) => {
+      const st = useStore.getState()
+      if (st.agentChatOpen && !st.agentChatMinimized) return null
+      if (event.target instanceof Element && event.target.closest('[data-agent-chat-ui]')) return null
+      if (document.pointerLockElement) ndc.set(0, 0)
+      else {
+        const rect = canvas.getBoundingClientRect()
+        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) return null
+        ndc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
+      }
+      raycaster.setFromCamera(ndc, camera)
+      for (const [id, entry] of arrivalsRef.current) {
+        if (entry.character.root.visible && raycaster.intersectObject(entry.character.root, true).length) return { id, kodcuId: entry.kodcuId }
+      }
+      return null
+    }
+    const onMove = (event) => {
+      if (!hitAgent(event)) return
+      event.agentInstallerHit = true
+      if (!event.agentInstallerCursorQueued) {
+        event.agentInstallerCursorQueued = true
+        queueMicrotask(() => { document.body.style.cursor = 'pointer' })
+      }
+    }
+    const onDown = (event) => {
+      const hit = event.button === 0 && hitAgent(event)
+      if (!hit) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      document.body.style.cursor = ''
+      useStore.getState().openAgentChat(hit.id, `${hit.kodcuId}/${hit.id}`, 'report')
+    }
+    document.addEventListener('pointermove', onMove, true)
+    document.addEventListener('pointerdown', onDown, true)
+    return () => {
+      document.removeEventListener('pointermove', onMove, true)
+      document.removeEventListener('pointerdown', onDown, true)
+    }
+  }, [camera, canvas])
 
   useFrame((state, delta) => {
     const probe = probeRef.current
@@ -107,7 +158,7 @@ export default function AgentProfileArrival({ tileWidth, roomEnvId, companions =
         const start = [(parseFloat(tileWidth) * 0.4) / SCALE, 2.6]
         character.arrive([start, [seat.x, seat.z]], seat)
         character.speed = 3.4
-        entry = { character, side: [right.x, right.z], statusKey: `profile:${agent.kodcuId}:${id}` }
+        entry = { character, side: [right.x, right.z], statusKey: `profile:${agent.kodcuId}:${id}`, kodcuId: String(agent.kodcuId) }
         arrivalsRef.current.set(id, entry)
         setArrivals(items => items.some(item => item.name === id) ? items : [...items, { name: id, kodcuId: String(agent.kodcuId) }])
       } else {
@@ -138,7 +189,9 @@ export default function AgentProfileArrival({ tileWidth, roomEnvId, companions =
       <group key={item.name} ref={element => { if (element) tagsRef.current[item.name] = element; else delete tagsRef.current[item.name] }}>
         <Html center distanceFactor={9} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-            <div style={{ color: '#f1f5f9', background: 'rgba(10,12,18,0.84)', border: '1px solid #5eead466', borderRadius: 999, boxShadow: '0 4px 14px rgba(0,0,0,0.35)', padding: '5px 12px', font: '800 14px "DM Sans", system-ui, sans-serif', whiteSpace: 'nowrap', userSelect: 'none' }}>{item.name}</div>
+            {/* DOM içinde (Html): R3F ağacındaki <style> three.js nesnesi sanılıp sahneyi çökertir. */}
+            <style>{UNREAD_KEYFRAMES}</style>
+            <div style={{ color: '#f1f5f9', background: 'rgba(10,12,18,0.84)', border: '1px solid #5eead466', borderRadius: 999, boxShadow: '0 4px 14px rgba(0,0,0,0.35)', padding: '5px 12px', font: '800 14px "DM Sans", system-ui, sans-serif', whiteSpace: 'nowrap', userSelect: 'none', position: 'relative', ...(reportUnread[item.kodcuId]?.[item.name] ? { animation: 'agent-report-unread 900ms ease-in-out infinite' } : {}) }}>{item.name}<WorkCountBadge count={workCounts[item.kodcuId]?.[item.name]} /></div>
             {bubbleStatuses[`profile:${item.kodcuId}:${item.name}`] && <div style={{ color: '#e2e8f0', background: 'rgba(10,12,18,0.9)', border: '1px solid #94a3b866', borderRadius: 999, padding: '3px 9px', font: '600 11px "DM Sans", system-ui, sans-serif', whiteSpace: 'nowrap' }}>{bubbleStatuses[`profile:${item.kodcuId}:${item.name}`]}</div>}
           </div>
         </Html>
