@@ -3,6 +3,7 @@ import { Canvas, useThree } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import { CityInstances, Instances } from './CityInstances.jsx'
 import { LABEL_HEIGHT, box, buildingParts, placeParts, roadTintParts, tree } from './cityGeometry.js'
+import { areaBetween, planAreaMove } from './areaSelection.js'
 import { planParentRoads } from './parentRoads.js'
 import { MAX_ROAD_STROKE, roadStrokeSteps } from './roadStroke.js'
 import { labelsWithoutOverlap, roomLabelHierarchy, visibleRoomLabelDepth } from './roomLabels.js'
@@ -120,7 +121,7 @@ function cityParts(chunks, buildings, originX, originY) {
   return { parts, structures, hits }
 }
 
-const MapLabels = memo(function MapLabels({ buildings, chunks, open, originX, originY, selected, moveMode, busy, onEdit, onExpand, labelDepth, labelScale, rotationTarget, onRotate, mapScale }) {
+const MapLabels = memo(function MapLabels({ buildings, chunks, open, originX, originY, selected, moveMode, busy, onEdit, onExpand, labelDepth, labelScale, rotationTarget, onRotate, mapScale, areaMode }) {
   const hierarchy = useMemo(() => roomLabelHierarchy(buildings), [buildings])
   const labels = useMemo(() => {
     const context = document.createElement('canvas').getContext('2d')
@@ -147,7 +148,7 @@ const MapLabels = memo(function MapLabels({ buildings, chunks, open, originX, or
 
   return (
     <>
-      {chunks.flatMap(({ x: column, y: row }) => CITY_DIRECTIONS.map(({ dx, dy, arrow, label }) => {
+      {!areaMode && chunks.flatMap(({ x: column, y: row }) => CITY_DIRECTIONS.map(({ dx, dy, arrow, label }) => {
         const x = column + dx
         const y = row + dy
         if (open.has(tileKey(x, y))) return null
@@ -185,7 +186,7 @@ const MapLabels = memo(function MapLabels({ buildings, chunks, open, originX, or
         }
         return (
           <Html key={building.id} center
-            position={[x, height, z]} zIndexRange={[1, 1]}>
+            position={[x, height, z]} zIndexRange={[1, 1]} style={areaMode ? { pointerEvents: 'none' } : undefined}>
             {moveMode || !editable ? (
               <span className="city-building-name" data-active={active} style={size}>{building.name}</span>
             ) : (
@@ -201,7 +202,7 @@ const MapLabels = memo(function MapLabels({ buildings, chunks, open, originX, or
   )
 })
 
-function PlotPicking({ width, depth, originX, originY, hits, structures, buildings, open, busy, moveMode, roadMode, onPlot, onGrab, onDrop, onHover, onRoadStart, onRoadStep, onRoadEnd }) {
+function PlotPicking({ width, depth, originX, originY, hits, structures, buildings, open, busy, moveMode, roadMode, onPlot, onGrab, onDrop, onHover, onRoadStart, onRoadStep, onRoadEnd, areaMode, areaGesture }) {
   function events(position) {
     return {
       onPointerMove: event => {
@@ -209,6 +210,7 @@ function PlotPicking({ width, depth, originX, originY, hits, structures, buildin
         const tile = position(event)
         onHover(tile ? tileKey(tile.x, tile.y) : null)
         if (roadMode && tile) onRoadStep(event.pointerId, tile)
+        if (areaGesture && tile) areaGesture.step(event.pointerId, tile)
       },
       onPointerOut: () => onHover(null),
       onClick: event => {
@@ -217,10 +219,15 @@ function PlotPicking({ width, depth, originX, originY, hits, structures, buildin
         event.stopPropagation()
         onPlot(tile.x, tile.y)
       },
-      onPointerDown: (moveMode || roadMode) && !busy ? event => {
+      onPointerDown: (moveMode || roadMode || areaGesture) && !busy ? event => {
         if (event.button !== 0) return
         const tile = position(event)
         if (!tile) return
+        if (areaGesture && !event.shiftKey) {
+          event.stopPropagation()
+          areaGesture.start(event.pointerId, tile)
+          return
+        }
         const building = buildings.get(tileKey(tile.x, tile.y))
         if (roadMode && !event.shiftKey && (!building || building.type === 'road')) {
           event.stopPropagation()
@@ -231,11 +238,12 @@ function PlotPicking({ width, depth, originX, originY, hits, structures, buildin
         event.stopPropagation()
         onGrab(event.pointerId, building)
       } : undefined,
-      onPointerUp: moveMode || roadMode ? event => {
+      onPointerUp: moveMode || roadMode || areaGesture ? event => {
         const tile = position(event)
         if (!tile) return
         event.stopPropagation()
-        if (roadMode) onRoadEnd(event, tile)
+        if (areaGesture) areaGesture.finish(event, tile)
+        else if (roadMode) onRoadEnd(event, tile)
         else onDrop(event, tile.x, tile.y)
       } : undefined,
     }
@@ -253,12 +261,34 @@ function PlotPicking({ width, depth, originX, originY, hits, structures, buildin
         <planeGeometry args={[width, depth]} />
         <meshBasicMaterial visible={false} />
       </mesh>
-      <Instances parts={hits} kind="box" events={events(event => structures[event.instanceId])} />
+      {!areaMode && <Instances parts={hits} kind="box" events={events(event => structures[event.instanceId])} />}
     </>
   )
 }
 
-function Scene({ buildings, chunks, selected, onPlot, onEdit, zoom, onHover, onExpand, busy, pan, moveMode, preview, onGrab, onDrop, rotationTarget, onRotate, roadMode, roadDraft, onRoadStart, onRoadStep, onRoadEnd }) {
+function AreaOutline({ bounds, originX, originY, color }) {
+  const width = bounds.maxX - bounds.minX + 1
+  const height = bounds.maxY - bounds.minY + 1
+  const x = (bounds.minX + bounds.maxX) / 2 - originX
+  const y = (bounds.minY + bounds.maxY) / 2 - originY
+  const border = 0.055
+  return (
+    <>
+      <mesh position={[x, 0.082, y]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[width, height]} />
+        <meshBasicMaterial color={color} transparent opacity={0.2} depthWrite={false} />
+      </mesh>
+      <CityInstances parts={[
+        box([x, 0.09, y - height / 2], [width, 0.01, border], color),
+        box([x, 0.09, y + height / 2], [width, 0.01, border], color),
+        box([x - width / 2, 0.09, y], [border, 0.01, height], color),
+        box([x + width / 2, 0.09, y], [border, 0.01, height], color),
+      ]} />
+    </>
+  )
+}
+
+function Scene({ buildings, chunks, selected, onPlot, onEdit, zoom, onHover, onExpand, busy, pan, moveMode, preview, onGrab, onDrop, rotationTarget, onRotate, roadMode, roadDraft, onRoadStart, onRoadStep, onRoadEnd, areaMode, area, areaAnchor, areaMoving, areaTiles, areaDraft, areaGesture }) {
   const { size } = useThree()
   const extents = useMemo(() => chunks.reduce(({ minX, maxX, minY, maxY }, { x, y }) => ({
     minX: Math.min(minX, x), maxX: Math.max(maxX, x),
@@ -279,6 +309,22 @@ function Scene({ buildings, chunks, selected, onPlot, onEdit, zoom, onHover, onE
     setHovered(key)
     onHover(key)
   }, [onHover])
+  const [hoverX, hoverY] = hovered ? hovered.split(',').map(Number) : []
+  const hoverPoint = hovered ? { x: hoverX, y: hoverY } : null
+  const drawnArea = areaDraft ?? (areaAnchor && hoverPoint ? areaBetween(areaAnchor, hoverPoint) : area)
+  const areaDestination = Boolean(areaMoving && area && hoverPoint)
+  const areaDx = areaDestination ? hoverPoint.x - area.minX : 0
+  const areaDy = areaDestination ? hoverPoint.y - area.minY : 0
+  const areaMove = useMemo(() => {
+    if (!areaDestination || (!areaDx && !areaDy)) return null
+    const { destinations, blocked } = planAreaMove(buildings, areaTiles, open, areaDx, areaDy)
+    const layout = new Map(buildings)
+    for (const tile of areaTiles) layout.delete(tileKey(tile.x, tile.y))
+    for (const tile of destinations) layout.set(tileKey(tile.x, tile.y), tile)
+    const parts = destinations.flatMap(tile =>
+      placeParts(buildingParts(tile, layout), tile.x - originX, tile.y - originY))
+    return { blocked, parts }
+  }, [areaDestination, buildings, areaTiles, open, areaDx, areaDy, originX, originY])
   // Project screen displacement onto the fixed isometric camera's right and up axes.
   const right = pan.x / Math.SQRT2
   const up = -pan.y / Math.sqrt(6)
@@ -329,12 +375,23 @@ function Scene({ buildings, chunks, selected, onPlot, onEdit, zoom, onHover, onE
         <CityInstances parts={parts} />
         <CityInstances parts={indicators} />
         <CityInstances parts={draftedRoads} />
+        {areaMode && drawnArea && <AreaOutline bounds={drawnArea} originX={originX} originY={originY} color="#f4ce89" />}
+        {areaMove && (
+          <>
+            <AreaOutline bounds={{
+              minX: area.minX + areaDx, maxX: area.maxX + areaDx,
+              minY: area.minY + areaDy, maxY: area.maxY + areaDy,
+            }} originX={originX} originY={originY} color={areaMove.blocked ? '#ee897a' : '#9fda9b'} />
+            <CityInstances glass parts={areaMove.parts} />
+          </>
+        )}
         <PlotPicking width={width} depth={depth} originX={originX} originY={originY} hits={hits}
           structures={structures} buildings={buildings} open={open} busy={busy} moveMode={moveMode}
           onPlot={onPlot} onGrab={onGrab} onDrop={onDrop} onHover={updateHover} roadMode={roadMode}
-          onRoadStart={onRoadStart} onRoadStep={onRoadStep} onRoadEnd={onRoadEnd} />
+          onRoadStart={onRoadStart} onRoadStep={onRoadStep} onRoadEnd={onRoadEnd}
+          areaMode={areaMode} areaGesture={areaGesture} />
         <MapLabels buildings={buildings} chunks={chunks} open={open} originX={originX} originY={originY}
-          selected={selected} moveMode={moveMode} busy={busy} onEdit={onEdit} onExpand={onExpand}
+          selected={selected} moveMode={moveMode || areaMode} busy={busy} areaMode={areaMode} onEdit={onEdit} onExpand={onExpand}
           mapScale={scale} labelDepth={visibleRoomLabelDepth(zoom)} labelScale={Math.round(Math.min(zoom, 1) * 20) / 20}
           rotationTarget={rotationTarget} onRotate={onRotate} />
         {moving && scale > 0 && (
@@ -347,12 +404,14 @@ function Scene({ buildings, chunks, selected, onPlot, onEdit, zoom, onHover, onE
   )
 }
 
-export default function CityMap({ buildings, chunks, selected, onPlot, onEdit, zoom, pan, onPan, onZoom, onExpand, busy, moveMode, onMove, rotationTarget, onRotate, roadMode, onBuildRoads }) {
+export default function CityMap({ buildings, chunks, selected, onPlot, onEdit, zoom, pan, onPan, onZoom, onExpand, busy, moveMode, onMove, rotationTarget, onRotate, roadMode, onBuildRoads, areaMode, area, areaAnchor, areaMoving, areaTiles, onAreaSelect }) {
   const [hovered, setHovered] = useState(null)
   const [dragging, setDragging] = useState(false)
   const [preview, setPreview] = useState(null)
   const [roadDraft, setRoadDraft] = useState([])
   const stroke = useRef(null)
+  const areaStroke = useRef(null)
+  const [areaDraft, setAreaDraft] = useState(null)
   const openRegions = useMemo(() => new Set(chunks.map(({ x, y }) => tileKey(x, y))), [chunks])
   const moveSource = useRef(null)
   const container = useRef(null)
@@ -390,6 +449,8 @@ export default function CityMap({ buildings, chunks, selected, onPlot, onEdit, z
       setPreview(null)
       stroke.current = null
       setRoadDraft([])
+      areaStroke.current = null
+      setAreaDraft(null)
     }
   }
 
@@ -409,7 +470,7 @@ export default function CityMap({ buildings, chunks, selected, onPlot, onEdit, z
     if (!suppressClick.current && Math.hypot(dx, dy) < 5) return
     active.set(event.pointerId, { x: event.clientX, y: event.clientY })
     suppressClick.current = true
-    if (stroke.current?.pointerId === event.pointerId) {
+    if (stroke.current?.pointerId === event.pointerId || areaStroke.current?.pointerId === event.pointerId) {
       const canvas = event.currentTarget.querySelector('canvas')
       if (canvas && !canvas.hasPointerCapture(event.pointerId)) canvas.setPointerCapture(event.pointerId)
       return
@@ -436,6 +497,10 @@ export default function CityMap({ buildings, chunks, selected, onPlot, onEdit, z
 
   function end(event) {
     pointers.current.delete(event.pointerId)
+    if (areaStroke.current?.pointerId === event.pointerId) {
+      areaStroke.current = null
+      setAreaDraft(null)
+    }
     if (stroke.current?.pointerId === event.pointerId) {
       stroke.current = null
       setRoadDraft([])
@@ -501,15 +566,37 @@ export default function CityMap({ buildings, chunks, selected, onPlot, onEdit, z
     if (drawing.drawn && drawing.plots.size) onBuildRoads([...drawing.plots.values()])
   }
 
+  const areaGesture = areaMode && !areaMoving ? {
+    start(pointerId, tile) {
+      if (!pointers.current.size && !areaStroke.current) {
+        areaStroke.current = { pointerId, start: tile, dragged: false }
+      }
+    },
+    step(pointerId, tile) {
+      const drag = areaStroke.current
+      if (drag?.pointerId !== pointerId || (!drag.dragged && drag.start.x === tile.x && drag.start.y === tile.y)) return
+      drag.dragged = true
+      suppressClick.current = true
+      setAreaDraft(areaBetween(drag.start, tile))
+    },
+    finish(event, tile) {
+      const drag = areaStroke.current
+      if (drag?.pointerId !== event.pointerId || !drag.dragged) return
+      const target = document.elementFromPoint(event.clientX, event.clientY)
+      if (target?.tagName === 'CANVAS' && container.current.contains(target)) onAreaSelect(areaBetween(drag.start, tile))
+    },
+  } : null
+
   return (
     <div className="city-canvas" ref={container}
-      style={{ cursor: dragging || preview ? 'grabbing' : roadMode && hovered ? 'crosshair' : hovered && !moveMode ? 'pointer' : 'grab' }}
+      style={{ cursor: dragging || preview ? 'grabbing' : areaMode ? 'crosshair' : roadMode && hovered ? 'crosshair' : hovered && !moveMode ? 'pointer' : 'grab' }}
       onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
       onLostPointerCapture={event => {
-        if (event.target === event.currentTarget || stroke.current?.pointerId === event.pointerId) end(event)
+        if (event.target === event.currentTarget || stroke.current?.pointerId === event.pointerId ||
+          areaStroke.current?.pointerId === event.pointerId) end(event)
       }}
       onPointerLeave={event => {
-        if (!moveSource.current?.dragged && !stroke.current?.drawn && !event.currentTarget.hasPointerCapture(event.pointerId)) end(event)
+        if (!moveSource.current?.dragged && !stroke.current?.drawn && !areaStroke.current?.dragged && !event.currentTarget.hasPointerCapture(event.pointerId)) end(event)
       }}
       onClickCapture={event => {
         if (!suppressClick.current || event.target.closest('button')) return
@@ -521,7 +608,9 @@ export default function CityMap({ buildings, chunks, selected, onPlot, onEdit, z
         <Scene buildings={buildings} chunks={chunks} selected={selected} onPlot={onPlot} onEdit={edit} zoom={zoom}
           pan={pan} onHover={updateHover} onExpand={expand} busy={busy} moveMode={moveMode}
           preview={preview} onGrab={grab} onDrop={drop} rotationTarget={rotationTarget} onRotate={rotate}
-          roadMode={roadMode} roadDraft={roadDraft} onRoadStart={startRoad} onRoadStep={extendRoad} onRoadEnd={finishRoad} />
+          roadMode={roadMode} roadDraft={roadDraft} onRoadStart={startRoad} onRoadStep={extendRoad} onRoadEnd={finishRoad}
+          areaMode={areaMode} area={area} areaAnchor={areaAnchor} areaMoving={areaMoving} areaTiles={areaTiles}
+          areaDraft={areaDraft} areaGesture={areaGesture} />
       </Canvas>
     </div>
   )

@@ -7,6 +7,7 @@ import { insertCityDiagramEdges, moveCityBuildings, removeCityBranch } from './c
 import { CITY_SIZE, CITY_TYPES, canLinkRoom, chunkAt, tileKey } from '../src/pages/city/model.js'
 
 import { planParentRoads } from '../src/pages/city/parentRoads.js'
+import { buildingsInArea, planAreaMove } from '../src/pages/city/areaSelection.js'
 import { MAX_ROAD_STROKE } from '../src/pages/city/roadStroke.js'
 
 const MAX_NAME = 60
@@ -433,6 +434,58 @@ export function registerCityRoutes(app, prisma, visibleRooms) {
     `
     if (!buildings.length) return res.status(409).json({ error: 'Başlangıç mahallesi yalnızca boş şehre eklenebilir.' })
     res.status(201).json(buildings)
+  })
+
+  app.post('/api/city/buildings/area', async (req, res) => {
+    const { mapId } = res.locals
+    const { action, area, selection, target } = req.body ?? {}
+    const validArea = area && [area.minX, area.minY, area.maxX, area.maxY].every(isCoordinate) &&
+      area.minX <= area.maxX && area.minY <= area.maxY
+    if (!validArea || !['move', 'clear'].includes(action) || !Array.isArray(selection) || !selection.length ||
+      !selection.every(tile => typeof tile?.id === 'string' && isCoordinate(tile.x) && isCoordinate(tile.y)) ||
+      (action === 'move' && (!isCoordinate(target?.x) || !isCoordinate(target?.y)))) {
+      return res.status(400).json({ error: 'Geçersiz alan seçimi.' })
+    }
+
+    const result = await prisma.$transaction(async tx => {
+      const tiles = await readCityBuildings(tx, mapId)
+      const selected = buildingsInArea(tiles, area)
+      const expected = new Map(selection.map(tile => [tile.id, tileKey(tile.x, tile.y)]))
+      if (selected.length !== selection.length || selected.some(tile => expected.get(tile.id) !== tileKey(tile.x, tile.y))) {
+        return { status: 409, error: 'Alandaki yapılar değişti. Alanı yeniden seç.' }
+      }
+
+      if (action === 'clear') {
+        for (let offset = 0; offset < selected.length; offset += 200) {
+          const ids = selected.slice(offset, offset + 200).map(tile => tile.id)
+          await tx.$executeRaw`DELETE FROM "CityBuilding" WHERE "mapId" = ${mapId} AND "id" IN (${Prisma.join(ids)})`
+        }
+      } else {
+        const dx = target.x - area.minX
+        const dy = target.y - area.minY
+        if (!dx && !dy) return { buildings: tiles }
+        const chunks = await tx.$queryRaw`SELECT "x", "y" FROM "CityChunk" WHERE "mapId" = ${mapId}`
+        const open = new Set(chunks.map(tile => tileKey(tile.x, tile.y)))
+        const occupied = new Map(tiles.map(tile => [tileKey(tile.x, tile.y), tile]))
+        const { destinations, blocked } = planAreaMove(occupied, selected, open, dx, dy)
+        if (blocked || destinations.some(tile => !isCoordinate(tile.x) || !isCoordinate(tile.y))) {
+          return { status: 409, error: 'Hedef parseller açık ve boş olmalı.' }
+        }
+
+        // Write leading tiles first so overlapping translations free each destination in order.
+        destinations.sort(dx ? (a, b) => Math.sign(dx) * (b.x - a.x) : (a, b) => Math.sign(dy) * (b.y - a.y))
+        for (const tile of destinations) {
+          await tx.$executeRaw`UPDATE "CityBuilding" SET "x" = ${tile.x}, "y" = ${tile.y} WHERE "id" = ${tile.id}`
+        }
+      }
+
+      const updated = await readCityBuildings(tx, mapId)
+      const owners = updated.flatMap(tile => tile.diagramParents)
+      await syncRoadPaths(tx, updated, owners, { removeOrphans: false })
+      return { buildings: await readCityBuildings(tx, mapId) }
+    })
+    if (result.error) return res.status(result.status).json({ error: result.error })
+    return res.json(result)
   })
 
   app.post('/api/city/buildings/from-room', async (req, res) => {

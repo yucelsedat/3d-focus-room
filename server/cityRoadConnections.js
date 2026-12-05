@@ -266,7 +266,7 @@ export async function disconnectRoomsByRoad(tx, connections) {
   return affectedParents
 }
 
-export async function syncRoadPaths(tx, tiles, parentIds) {
+export async function syncRoadPaths(tx, tiles, parentIds, { removeOrphans = true } = {}) {
   const network = roadNetwork(tiles)
   const potentiallyOrphaned = new Set()
   for (const parentId of new Set(parentIds)) {
@@ -278,7 +278,7 @@ export async function syncRoadPaths(tx, tiles, parentIds) {
     const paths = new Set(children.flatMap(child => existingRoadPath(network, parent, child)))
     for (const [roadId, road] of oldRoads) {
       if (!paths.has(roadId)) {
-        if (!road.diagramShared) potentiallyOrphaned.add(roadId)
+        if (removeOrphans && !road.diagramShared) potentiallyOrphaned.add(roadId)
         await tx.$executeRaw`
           DELETE FROM "CityRoomDiagramEdge" WHERE "parentId" = ${parentId} AND "buildingId" = ${roadId}
         `
