@@ -1,9 +1,15 @@
+import { AlertDialog } from '@astryxdesign/core/AlertDialog'
+import { Button } from '@astryxdesign/core/Button'
+import { HStack } from '@astryxdesign/core/Layout'
+import { Theme } from '@astryxdesign/core/theme'
+import { matchaTheme } from '@astryxdesign/theme-matcha/built'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { HandDrawing } from '../library/notebook/HandIcon.jsx'
 import BuildingDialog from './BuildingDialog.jsx'
 import CityMap from './CityMap.jsx'
 import CityMapMenu from './CityMapMenu.jsx'
+import { areaBetween, buildingsInArea, planAreaMove } from './areaSelection.js'
 import RoadConnectionDialog from './RoadConnectionDialog.jsx'
 import RoomPlacementDialog from './RoomPlacementDialog.jsx'
 import { CITY_SIZE, CITY_TYPES, canLinkRoom, tileKey } from './model.js'
@@ -99,6 +105,10 @@ function CityEditor({ map, mapError, mapMenu }) {
   const [buildings, setBuildings] = useState(null)
   const [chunks, setChunks] = useState([])
   const [tool, setTool] = useState('select')
+  const [area, setArea] = useState(null)
+  const [areaAnchor, setAreaAnchor] = useState(null)
+  const [areaMoving, setAreaMoving] = useState(null)
+  const [clearArea, setClearArea] = useState(null)
   const [rotationTargetId, setRotationTargetId] = useState(null)
   const [plot, setPlot] = useState([5, 5])
   const [zoom, setZoom] = useState(1)
@@ -152,20 +162,34 @@ function CityEditor({ map, mapError, mapMenu }) {
     }
   }, [loadVersion, mapId, mapRequest])
 
+  const resetArea = useCallback(() => {
+    setArea(null)
+    setAreaAnchor(null)
+    setAreaMoving(null)
+  }, [])
+
   const chooseTool = useCallback(value => {
+    resetArea()
     setRotationTargetId(null)
     if (value === 'room') {
       setChoosingRoom(true)
       return
     }
     setTool(value)
-  }, [])
+  }, [resetArea])
 
   useEffect(() => {
-    if (!buildings || busy || choosingRoom || dialogBuildingId || roadPrompt) return
+    if (!buildings || busy || choosingRoom || dialogBuildingId || roadPrompt || clearArea) return
     function onKeyDown(event) {
       if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
         event.target.closest?.('input, textarea, select, dialog, [role="menu"], [contenteditable="true"]')) return
+      if (tool === 'area' && event.key === 'Escape') {
+        event.preventDefault()
+        if (areaMoving) setAreaMoving(null)
+        else if (area || areaAnchor) resetArea()
+        else chooseTool('select')
+        return
+      }
       const entry = TOOLS[Number(event.key) - 1]
       if (!entry) return
       event.preventDefault()
@@ -173,7 +197,7 @@ function CityEditor({ map, mapError, mapMenu }) {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [buildings, busy, choosingRoom, dialogBuildingId, roadPrompt, chooseTool])
+  }, [buildings, busy, choosingRoom, dialogBuildingId, roadPrompt, clearArea, tool, areaMoving, area, areaAnchor, resetArea, chooseTool])
 
   const tiles = useMemo(() => new Map((buildings ?? []).map(building => [
     tileKey(building.x, building.y), building,
@@ -184,11 +208,21 @@ function CityEditor({ map, mapError, mapMenu }) {
   const moveMode = tool === 'move'
   const roomMode = tool === 'room'
   const roadMode = tool === 'road'
+  const areaMode = tool === 'area'
+  const areaTiles = useMemo(() => area ? buildingsInArea(tiles.values(), area) : [], [tiles, area])
+  const areaSnapshot = areaTiles.map(({ id, x, y }) => ({ id, x, y }))
+  const openRegions = useMemo(() => new Set(chunks.map(chunk => tileKey(chunk.x, chunk.y))), [chunks])
   let mapInstruction = 'İncelemek için bir parsel seç'
   if (moveMode) mapInstruction = 'Bir yapıyı boş parsele sürükle ve bırak'
   if (roomMode) mapInstruction = `“${placementRoom.name}” için boş bir parsel seç`
   if (buildType) mapInstruction = `${buildType.label} inşa etmek için boş bir parsel seç`
   if (roadMode) mapInstruction = 'Yol çizmek için sürükle · Haritayı kaydırmak için Shift tuşunu basılı tut'
+  if (areaMode) {
+    if (areaMoving) mapInstruction = 'Alanı taşımak için yeni üst köşeyi seç'
+    else if (area) mapInstruction = areaTiles.length ? `${areaTiles.length} yapı seçildi` : 'Bu alanda yapı yok'
+    else if (areaAnchor) mapInstruction = 'Alanı tamamlamak için ikinci köşeyi seç'
+    else mapInstruction = 'Sürükle veya iki köşe seç · Shift ile haritayı kaydır'
+  }
   const dialogBuilding = buildings?.find(building => building.id === dialogBuildingId)
   async function save(action) {
     if (!buildings || mutation.current) return
@@ -224,8 +258,42 @@ function CityEditor({ map, mapError, mapMenu }) {
     }
   }
 
+  const selectArea = useCallback(bounds => {
+    setArea(bounds)
+    setAreaAnchor(null)
+  }, [])
+
+  function applyArea(selectionArea, selection, target) {
+    void save(async () => {
+      const result = await mapRequest('/buildings/area', 'POST', {
+        action: target ? 'move' : 'clear', area: selectionArea, selection, target,
+      })
+      setBuildings(result.buildings)
+      resetArea()
+    })
+  }
+
+  function activateAreaPlot(x, y) {
+    const point = { x, y }
+    if (areaMoving && area) {
+      const dx = x - area.minX
+      const dy = y - area.minY
+      if ((!dx && !dy) || !areaTiles.length || planAreaMove(tiles, areaTiles, openRegions, dx, dy).blocked) return
+      applyArea(area, areaMoving, point)
+    } else if (areaAnchor) {
+      selectArea(areaBetween(areaAnchor, point))
+    } else {
+      setArea(null)
+      setAreaAnchor(point)
+    }
+  }
+
   function activatePlot(x, y) {
     if (mutation.current) return
+    if (areaMode) {
+      activateAreaPlot(x, y)
+      return
+    }
     setPlot([x, y])
     const existing = tiles.get(tileKey(x, y))
     if (moveMode) {
@@ -379,12 +447,14 @@ function CityEditor({ map, mapError, mapMenu }) {
 
       <div className="city-workspace">
         <section className="city-board" aria-label="İzometrik şehir haritası">
-          <CityMap buildings={tiles} chunks={chunks} selected={selectedKey} onPlot={activatePlot} onEdit={editBuilding}
+          <CityMap buildings={tiles} chunks={chunks} selected={areaMode ? null : selectedKey} onPlot={activatePlot} onEdit={editBuilding}
             zoom={zoom} pan={pan} onZoom={changeZoom}
             onPan={(dx, dy) => setPan(current => ({ x: current.x + dx, y: current.y + dy }))}
             onExpand={expand} moveMode={moveMode} onMove={moveBuilding} busy={busy || !buildings}
             rotationTarget={moveMode && selected?.id === rotationTargetId ? selected : null} onRotate={rotateBuilding}
-            roadMode={roadMode} onBuildRoads={buildRoadStroke} />
+            roadMode={roadMode} onBuildRoads={buildRoadStroke}
+            areaMode={areaMode} area={area} areaAnchor={areaAnchor} areaMoving={Boolean(areaMoving)}
+            areaTiles={areaTiles} onAreaSelect={selectArea} />
           <div className="city-board-bottom">
             {(error || mapError) && (
               <div className="city-error">
@@ -403,11 +473,34 @@ function CityEditor({ map, mapError, mapMenu }) {
                 <button type="button" aria-label="Yakınlaştır" disabled={zoom >= MAX_ZOOM} onClick={() => changeZoom(0.15)}>+</button>
               </div>
               <span>{mapInstruction}</span>
+              {(tool === 'select' || areaMode) && (
+                <HStack className="city-map-menu" gap={1} vAlign="center" wrap="wrap">
+                  <Theme theme={matchaTheme} mode="dark">
+                    {areaMode ? (
+                      <HStack gap={1} vAlign="center" wrap="wrap">
+                        {area && (
+                          <Button size="sm" label={areaMoving ? 'Taşımayı iptal et' : 'Alanı taşı'}
+                            isDisabled={busy || !areaTiles.length} onClick={() => setAreaMoving(current => current ? null : areaSnapshot)} />
+                        )}
+                        {area && !areaMoving && (
+                          <Button size="sm" label="Alanı temizle" variant="destructive"
+                            isDisabled={busy || !areaTiles.length}
+                            onClick={() => setClearArea({ bounds: area, selection: areaSnapshot })} />
+                        )}
+                        <Button size="sm" variant="ghost" label="Alan seçiminden çık" isDisabled={busy}
+                          onClick={() => chooseTool('select')} />
+                      </HStack>
+                    ) : (
+                      <Button size="sm" label="Alan seç" isDisabled={busy || !buildings} onClick={() => chooseTool('area')} />
+                    )}
+                  </Theme>
+                </HStack>
+              )}
               {selected && tool === 'select' && (
                 <button type="button" className="city-remove" disabled={busy}
                   aria-label={`${selected.name} yapısını kaldır`} onClick={remove}>Kaldır</button>
               )}
-              {buildings?.length === 0 && (
+              {!areaMode && buildings?.length === 0 && (
                 <button className="city-starter" type="button" disabled={busy}
                   onClick={() => void save(async () => setBuildings(await mapRequest('/buildings/starter', 'POST')))}>
                   Başlangıç mahallesi kur
@@ -437,6 +530,17 @@ function CityEditor({ map, mapError, mapMenu }) {
         })}
       </div>
 
+      {clearArea && (
+        <Theme theme={matchaTheme} mode="dark">
+          <AlertDialog isOpen title="Seçili alanı temizle?"
+            description={`${clearArea.selection.length} yapı haritadan kaldırılacak. Odalar ve oda bağlantıları korunacak.`}
+            cancelLabel="Vazgeç" actionLabel="Alanı temizle" onOpenChange={isOpen => { if (!isOpen) setClearArea(null) }}
+            onAction={() => {
+              applyArea(clearArea.bounds, clearArea.selection)
+              setClearArea(null)
+            }} />
+        </Theme>
+      )}
       {roadPrompt && <RoadConnectionDialog key={JSON.stringify(roadPrompt.pairs ?? roadPrompt.connections)}
         prompt={roadPrompt} busy={busy} onClose={() => setRoadPrompt(null)}
         onConfirm={confirmation => void save(() => changeRoad(roadPrompt.request, confirmation))} />}
