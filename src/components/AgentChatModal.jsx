@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useStore } from '../store/useStore'
 import { KodcuChat } from './KodcuChat'
 import { TerminalPanel } from './TerminalPanel'
@@ -10,6 +11,7 @@ import { AgentReports } from './AgentReports'
 
 const DOCK_W = 260
 const DOCK_GAP = 10
+const DOCK_EDGE = 14
 
 function WindowIcon({ expanded }) {
   return expanded ? (
@@ -24,6 +26,17 @@ export function AgentChatModal() {
   if (!chats.length) return null
   const anyExpanded = chats.some(c => !c.minimized)
   const docked = chats.filter(c => c.minimized)
+  // Sürüklenmemiş çubuklar sağ üstte alt alta dizilir; oraya sürüklenmiş bir çubuğun yeri atlanır.
+  const step = 36 + DOCK_GAP
+  const cornerX = window.innerWidth - DOCK_EDGE - DOCK_W / 2
+  const blocked = docked.filter(c => c.dockPosition && Math.abs(c.dockPosition.x - cornerX) < DOCK_W).map(c => c.dockPosition.y)
+  const slotTops = {}
+  let top = DOCK_EDGE
+  for (const c of docked.filter(c => !c.dockPosition)) {
+    while (blocked.some(y => Math.abs(y - top) < step)) top += step
+    slotTops[c.key] = top
+    top += step
+  }
   return (
     <>
       {anyExpanded && <div data-agent-chat-ui onMouseDown={event => event.stopPropagation()} style={{ position: 'fixed', inset: 0, zIndex: 2147483645, background: '#02061777' }} />}
@@ -31,8 +44,7 @@ export function AgentChatModal() {
         <AgentChatWindow
           key={chat.key}
           chat={chat}
-          dockSlot={docked.indexOf(chat)}
-          dockCount={docked.length}
+          slotTop={slotTops[chat.key] ?? DOCK_EDGE}
           // Aynı adlı iki ajan (ör. iki Kodcu) küçültülünce karışmasın.
           label={chats.some(c => c !== chat && c.name === chat.name) ? `${chat.name} #${String(chat.targetId).slice(-4)}` : chat.name}
         />
@@ -41,9 +53,10 @@ export function AgentChatModal() {
   )
 }
 
-function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
-  const { key, kind, targetId, minimized } = chat
+function AgentChatWindow({ chat, slotTop, label }) {
+  const { key, kind, targetId, minimized, dockPosition } = chat
   const floorAgent = kind === 'kodcu' || kind === 'roommemory'
+  const inGame = useLocation().pathname === '/game' // Çağır yalnız 3D odada anlamlı
   const agentIcon = kind === 'roommemory' ? '🧠' : '👤'
   const report = kind === 'report'
   const reportUnread = useStore(s => {
@@ -58,10 +71,11 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
   const summonAgent = useStore(s => s.summonAgent)
   const openAgentChat = useStore(s => s.openAgentChat)
   const [busy, setBusy] = useState(false)
+  const liveStatus = useStore(s => s.agentBubbleStatus[key]) // KodcuChat'in 3D etikete yazdığı durum (Kodluyor/Düşünüyor…)
   const [finished, setFinished] = useState(false)
   const [draft, setDraft] = useState('')
   const [messages, setMessages] = useState([])
-  const [dockPosition, setDockPosition] = useState(null)
+  const setAgentChatDock = useStore(s => s.setAgentChatDock)
   const [dragging, setDragging] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const scrollRef = useRef(null)
@@ -88,7 +102,7 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
       if (!drag) return
       const x = drag.x + event.clientX - drag.pointerX
       const y = drag.y + event.clientY - drag.pointerY
-      setDockPosition({
+      setAgentChatDock(key, {
         x: Math.max(DOCK_W / 2, Math.min(window.innerWidth - DOCK_W / 2, x)),
         y: Math.max(0, Math.min(window.innerHeight - 36, y)),
       })
@@ -102,7 +116,7 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
     }
-  }, [dragging])
+  }, [dragging, key, setAgentChatDock])
 
   const send = (event) => {
     event.preventDefault()
@@ -113,14 +127,12 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
     setDraft('')
   }
 
-  // Sürüklenmemiş küçük pencereler altta ortalı bir sıra halinde yan yana dizilir.
-  const slotOffset = (dockSlot - (dockCount - 1) / 2) * (DOCK_W + DOCK_GAP)
 
   const startDragging = (event) => {
     if (event.target.closest('button')) return
-    const origin = dockPosition || { x: window.innerWidth / 2 + slotOffset, y: window.innerHeight - 50 }
+    const origin = dockPosition || { x: window.innerWidth - DOCK_EDGE - DOCK_W / 2, y: slotTop }
     dragRef.current = { x: origin.x, y: origin.y, pointerX: event.clientX, pointerY: event.clientY }
-    setDockPosition(origin)
+    setAgentChatDock(key, origin)
     setDragging(true)
     event.preventDefault()
   }
@@ -131,7 +143,7 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
     color: '#cbd5e1', cursor: 'pointer',
   }
   const closeChat = () => close(key)
-  const busyTag = busy && <span style={{ color: '#fbbf24', fontWeight: 400 }}> · çalışıyor…</span>
+  const busyTag = busy && <span style={{ color: '#fbbf24', fontWeight: 400 }}> · {liveStatus ? `${liveStatus.toLocaleLowerCase('tr')}…` : 'çalışıyor…'}</span>
 
   const shell = {
     position: 'fixed', zIndex: 2147483646, display: 'flex', flexDirection: 'column', overflow: 'hidden',
@@ -147,12 +159,12 @@ function AgentChatWindow({ chat, dockSlot, dockCount, label }) {
       {minimized && (
         <div data-agent-chat-ui style={{ ...shell, width: `min(${DOCK_W}px, calc(100vw - 24px))`, height: 36, ...((finished && floorAgent) || reportUnread ? { animation: 'kodcu-chat-finished 900ms ease-in-out infinite' } : {}), ...(dockPosition
           ? { left: dockPosition.x, top: dockPosition.y, bottom: 'auto', transform: 'translateX(-50%)' }
-          : { left: `calc(50% + ${slotOffset}px)`, top: 'auto', bottom: 14, transform: 'translateX(-50%)' }), borderRadius: 7 }}>
+          : { left: 'auto', right: DOCK_EDGE, top: slotTop, transform: 'none' }), borderRadius: 7 }}>
           <div onPointerDown={startDragging} onDoubleClick={() => restore(key)} style={{ height: 36, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6, padding: '0 6px 0 10px', background: '#111827', cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none' }}>
             <span style={{ width: 7, height: 7, borderRadius: 99, flexShrink: 0, background: busy ? '#fbbf24' : '#5eead4' }} />
             {floorAgent && <span aria-hidden="true" style={{ fontSize: 14 }}>{agentIcon}</span>}
             <strong style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#f1f5f9', font: '700 12px system-ui, sans-serif' }}>{label}{busyTag}</strong>
-            {floorAgent && (
+            {floorAgent && inGame && (
               <button
                 type="button" title={`${label} ajanını yanıma çağır`} aria-label={`${label} ajanını yanıma çağır`}
                 onClick={() => summonAgent(key)}
