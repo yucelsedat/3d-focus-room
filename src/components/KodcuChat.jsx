@@ -34,7 +34,7 @@ const postDecision = (body) => fetch('/api/permission/decision', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 }).catch(() => {})
 
-export function KodcuChat({ mediaId, kind = 'kodcu', active, onBusyChange, settingsOpen = false, settingsId }) {
+export function KodcuChat({ mediaId, kind = 'kodcu', active, onBusyChange, onReply, settingsOpen = false, settingsId }) {
   const agent = FLOOR_AGENT_CHATS[kind]
   const API = agent.api
   const roomSessionSync = useStore(s => s.roomSessionSync)
@@ -107,8 +107,6 @@ export function KodcuChat({ mediaId, kind = 'kodcu', active, onBusyChange, setti
     if (!roomSessionSync || roomSessionSync.source !== 'tile' || roomSessionSync.id !== String(mediaId) || streamingRef.current) return
     loadHistory()
   }, [roomSessionSync]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => { onBusyChange?.(streaming) }, [streaming, onBusyChange])
 
   // Rapor penceresinden "Kodcu'ya sor": alıntıyı taslağa ekle, gönderme kullanıcıda.
   const draftRequest = useStore(s => s.kodcuDraftRequest)
@@ -294,6 +292,7 @@ export function KodcuChat({ mediaId, kind = 'kodcu', active, onBusyChange, setti
     const text = draft.trim()
     if ((!text && !pendingFiles.length) || streaming || rebuilding) return
     setStreaming(true)
+    onBusyChange(true)
     clearActivity()
     setStatus(statusKey, 'Düşünüyor')
     streamingRef.current = true
@@ -352,6 +351,8 @@ export function KodcuChat({ mediaId, kind = 'kodcu', active, onBusyChange, setti
       setMessages(m => [...m, { id: `e-${Date.now()}`, role: 'error', content: err.message }])
       setUploadError(err.message)
     } finally {
+      onReply()
+      onBusyChange(false)
       clearActivity()
       setStreaming(false)
       streamingRef.current = false
