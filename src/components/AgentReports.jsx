@@ -4,7 +4,7 @@ import { useStore } from '../store/useStore'
 // Subagent rapor penceresi (salt okunur): subagent'ın Kodcu'ya döndürdüğü her rapor,
 // en yenisi üstte. Subagent görev bitince kaybolur; soru Kodcu'ya alıntıyla gider.
 // Rapor metni düz metin basılır — web'den gelen içerik HTML olarak yorumlanmasın.
-export function AgentReports({ target, active }) {
+export function AgentReports({ target, active, room }) {
   const slash = target.indexOf('/')
   const mediaId = target.slice(0, slash)
   const agent = target.slice(slash + 1)
@@ -35,7 +35,7 @@ export function AgentReports({ target, active }) {
     const quote = report.content.split('\n').slice(0, 12).map(line => `> ${line}`).join('\n')
     const store = useStore.getState()
     store.requestKodcuDraft(mediaId, `${agent} raporu${report.task ? ` (${report.task})` : ''}:\n${quote}\n\n`)
-    store.openAgentChat('Kodcu', mediaId, 'kodcu')
+    store.openAgentChat('Kodcu', mediaId, 'kodcu', room)
   }
 
   return (

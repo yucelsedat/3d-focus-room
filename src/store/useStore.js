@@ -96,11 +96,21 @@ export const useStore = create((set) => ({
 
   openModal: (tile, edit = null, kind = 'media') => set({ activeModal: true, selectedTile: tile, modalEdit: edit, modalKind: kind }),
   closeModal: () => set({ activeModal: false, selectedTile: null, modalEdit: null }),
-  openAgentChat: (name = 'Kurulumcu', targetId = null, kind = 'installer') => set((state) => {
+  openAgentChat: (name = 'Kurulumcu', targetId = null, kind = 'installer', room = null) => set((state) => {
     const key = `${kind}:${targetId}`
     const exists = state.agentChats.some(c => c.key === key)
-    const chats = state.agentChats.map(c => ({ ...c, minimized: c.key !== key }))
-    return chatState(exists ? chats : [...chats, { key, name, kind, targetId, minimized: false }])
+    const chats = state.agentChats.map(c => c.key === key
+      ? { ...c, minimized: false, hasUnreadReply: false }
+      : { ...c, minimized: true })
+    return chatState(exists ? chats : [...chats, {
+      key, name, kind, targetId, minimized: false,
+      room: room ? { ...room } : { id: state.currentRoomId, name: state.currentRoomName },
+    }])
+  }),
+  markAgentChatReply: (key, room) => set((state) => {
+    const chat = state.agentChats.find(c => c.key === key)
+    if (!chat?.minimized || chat.room !== room || chat.hasUnreadReply) return state
+    return { agentChats: state.agentChats.map(c => c === chat ? { ...c, hasUnreadReply: true } : c) }
   }),
   summonAgent: (key) => set({ agentSummonRequest: { key, token: Date.now() + Math.random() } }),
   setAgentPresence: (key, position, yaw) => set((state) => {
@@ -156,7 +166,9 @@ export const useStore = create((set) => ({
   clearAgentIdeaSubmission: (token) => set((state) => state.agentIdeaSubmission?.token === token ? { agentIdeaSubmission: null } : {}),
   minimizeAgentChat: (key) => set((state) => chatState(state.agentChats.map(c => c.key === key ? { ...c, minimized: true } : c))),
   // Bir pencereyi açınca açık olan diğeri küçülür (sıralama korunur → dock yerleri zıplamaz).
-  restoreAgentChat: (key) => set((state) => chatState(state.agentChats.map(c => ({ ...c, minimized: c.key !== key })))),
+  restoreAgentChat: (key) => set((state) => chatState(state.agentChats.map(c => c.key === key
+    ? { ...c, minimized: false, hasUnreadReply: false }
+    : { ...c, minimized: true }))),
   setAgentChatDock: (key, dockPosition) => set((state) => ({ agentChats: state.agentChats.map(c => c.key === key ? { ...c, dockPosition } : c) })),
   closeAgentChat: (key) => set((state) => chatState(state.agentChats.filter(c => c.key !== key))),
   applyLoopSpecEdit: (mediaId, loop) => set((state) => ({ loopSpecEdits: { ...state.loopSpecEdits, [String(mediaId)]: loop } })),

@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
+import { Text } from '@astryxdesign/core/Text'
+import { Theme } from '@astryxdesign/core/theme'
+import { matchaTheme } from '@astryxdesign/theme-matcha/built'
 import { useStore } from '../store/useStore'
 import { KodcuChat } from './KodcuChat'
 import { TerminalPanel } from './TerminalPanel'
@@ -46,7 +49,9 @@ export function AgentChatModal() {
           chat={chat}
           slotTop={slotTops[chat.key] ?? DOCK_EDGE}
           // Aynı adlı iki ajan (ör. iki Kodcu) küçültülünce karışmasın.
-          label={chats.some(c => c !== chat && c.name === chat.name) ? `${chat.name} #${String(chat.targetId).slice(-4)}` : chat.name}
+          label={chats.some(c => c !== chat && c.name === chat.name && (
+            (chat.kind !== 'kodcu' && chat.kind !== 'roommemory') || c.room?.name === chat.room?.name
+          )) ? `${chat.name} #${String(chat.targetId).slice(-4)}` : chat.name}
         />
       ))}
     </>
@@ -54,8 +59,12 @@ export function AgentChatModal() {
 }
 
 function AgentChatWindow({ chat, slotTop, label }) {
-  const { key, kind, targetId, minimized, dockPosition } = chat
+  const { key, kind, targetId, minimized, dockPosition, room, hasUnreadReply } = chat
   const floorAgent = kind === 'kodcu' || kind === 'roommemory'
+  const roomName = useStore(s => {
+    if (!floorAgent || !room) return null
+    return s.rooms.find(item => item.id === room.id)?.name || room.name
+  })
   const inGame = useLocation().pathname === '/game' // Çağır yalnız 3D odada anlamlı
   const agentIcon = kind === 'roommemory' ? '🧠' : '👤'
   const report = kind === 'report'
@@ -72,7 +81,6 @@ function AgentChatWindow({ chat, slotTop, label }) {
   const openAgentChat = useStore(s => s.openAgentChat)
   const [busy, setBusy] = useState(false)
   const liveStatus = useStore(s => s.agentBubbleStatus[key]) // KodcuChat'in 3D etikete yazdığı durum (Kodluyor/Düşünüyor…)
-  const [finished, setFinished] = useState(false)
   const [draft, setDraft] = useState('')
   const [messages, setMessages] = useState([])
   const setAgentChatDock = useStore(s => s.setAgentChatDock)
@@ -80,16 +88,7 @@ function AgentChatWindow({ chat, slotTop, label }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const scrollRef = useRef(null)
   const dragRef = useRef(null)
-  const wasBusyRef = useRef(false)
-
-  useEffect(() => {
-    if (wasBusyRef.current && !busy) setFinished(true)
-    wasBusyRef.current = busy
-  }, [busy])
-
-  useEffect(() => {
-    if (!minimized) setFinished(false)
-  }, [minimized])
+  const markReply = () => useStore.getState().markAgentChatReply(key, room)
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
@@ -157,13 +156,18 @@ function AgentChatWindow({ chat, slotTop, label }) {
   return (
     <>
       {minimized && (
-        <div data-agent-chat-ui style={{ ...shell, width: `min(${DOCK_W}px, calc(100vw - 24px))`, height: 36, ...((finished && floorAgent) || reportUnread ? { animation: 'kodcu-chat-finished 900ms ease-in-out infinite' } : {}), ...(dockPosition
+        <div data-agent-chat-ui style={{ ...shell, width: `min(${DOCK_W}px, calc(100vw - 24px))`, height: 36, ...((hasUnreadReply && floorAgent) || reportUnread ? { animation: 'kodcu-chat-finished 900ms ease-in-out infinite' } : {}), ...(dockPosition
           ? { left: dockPosition.x, top: dockPosition.y, bottom: 'auto', transform: 'translateX(-50%)' }
           : { left: 'auto', right: DOCK_EDGE, top: slotTop, transform: 'none' }), borderRadius: 7 }}>
           <div onPointerDown={startDragging} onDoubleClick={() => restore(key)} style={{ height: 36, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6, padding: '0 6px 0 10px', background: '#111827', cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none' }}>
             <span style={{ width: 7, height: 7, borderRadius: 99, flexShrink: 0, background: busy ? '#fbbf24' : '#5eead4' }} />
             {floorAgent && <span aria-hidden="true" style={{ fontSize: 14 }}>{agentIcon}</span>}
-            <strong style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#f1f5f9', font: '700 12px system-ui, sans-serif' }}>{label}{busyTag}</strong>
+            <section style={{ flex: 1, minWidth: 0 }} aria-label={roomName ? `${label} · ${roomName}` : label}>
+              <Theme theme={matchaTheme} mode="dark">
+                <Text type="label" size="xsm" weight="bold" display="block" maxLines={1}>{label}{busyTag}</Text>
+                {roomName && <Text type="supporting" size="2xs" color="secondary" display="block" maxLines={1}>{roomName}</Text>}
+              </Theme>
+            </section>
             {floorAgent && inGame && (
               <button
                 type="button" title={`${label} ajanını yanıma çağır`} aria-label={`${label} ajanını yanıma çağır`}
@@ -200,11 +204,11 @@ function AgentChatWindow({ chat, slotTop, label }) {
           <button type="button" title="Sohbeti kapat" aria-label="Sohbeti kapat" style={{ ...buttonStyle, fontSize: 19 }} onClick={closeChat} onMouseEnter={e => { e.currentTarget.style.background = '#7f1d1d'; e.currentTarget.style.color = '#fff' }} onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = '#cbd5e1' }}>×</button>
         </div>
         {floorAgent ? (
-          <KodcuChat mediaId={targetId} kind={kind} active={!minimized} onBusyChange={setBusy} settingsOpen={settingsOpen} settingsId={`kodcu-settings-${key}`} />
+          <KodcuChat mediaId={targetId} kind={kind} active={!minimized} onBusyChange={setBusy} onReply={markReply} settingsOpen={settingsOpen} settingsId={`kodcu-settings-${key}`} />
         ) : kind === 'terminal' ? (
           <TerminalPanel mediaId={targetId} />
         ) : report ? (
-          <AgentReports target={String(targetId)} active={!minimized} />
+          <AgentReports target={String(targetId)} active={!minimized} room={room} />
         ) : (
           <>
             <div ref={scrollRef} style={{ flex: 1, overflowY: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
