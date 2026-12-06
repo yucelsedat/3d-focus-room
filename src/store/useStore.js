@@ -157,6 +157,7 @@ export const useStore = create((set) => ({
   minimizeAgentChat: (key) => set((state) => chatState(state.agentChats.map(c => c.key === key ? { ...c, minimized: true } : c))),
   // Bir pencereyi açınca açık olan diğeri küçülür (sıralama korunur → dock yerleri zıplamaz).
   restoreAgentChat: (key) => set((state) => chatState(state.agentChats.map(c => ({ ...c, minimized: c.key !== key })))),
+  setAgentChatDock: (key, dockPosition) => set((state) => ({ agentChats: state.agentChats.map(c => c.key === key ? { ...c, dockPosition } : c) })),
   closeAgentChat: (key) => set((state) => chatState(state.agentChats.filter(c => c.key !== key))),
   applyLoopSpecEdit: (mediaId, loop) => set((state) => ({ loopSpecEdits: { ...state.loopSpecEdits, [String(mediaId)]: loop } })),
 
